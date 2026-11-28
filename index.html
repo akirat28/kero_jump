@@ -1,0 +1,1946 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#6ec6ff">
+<title>ケロジャンプ</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; overflow: hidden; background: #10202c;
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #game {
+    position: relative; height: 100vh; height: 100dvh; width: 100%;
+    max-width: calc(100dvh * 0.62); margin: 0 auto; overflow: hidden;
+    touch-action: none; background: #6ec6ff;
+  }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  /* PC など横長の画面：スマホと同じ大きさ(400×860)で作り、画面の高さに合わせて全体を拡大 */
+  body.pcframe { background: radial-gradient(circle at 50% 30%, #1d3a55, #0b1622 70%); }
+  body.pcframe #game {
+    position: absolute; left: 50%; top: 0; margin: 0; max-width: none;
+    width: 400px; height: 860px; transform-origin: top center;
+    border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.55);
+  }
+
+  /* HUD */
+  #hud {
+    position: absolute; inset: 0 0 auto 0; padding: calc(env(safe-area-inset-top) + 10px) 14px 0;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.75), 0 0 6px rgba(0,0,0,.45);
+  }
+  #game.bright #hud { color: #1a1a2a; text-shadow: 0 1px 2px rgba(255,255,255,.9); }
+  #hud .label { font-size: 11px; opacity: .85; letter-spacing: .08em; }
+  #heightVal { font-size: 28px; font-weight: 800; line-height: 1.1; }
+  #bestVal { font-size: 16px; font-weight: 700; text-align: right; }
+  /* グラビティのストック（右下） */
+  #stock {
+    position: absolute; right: calc(env(safe-area-inset-right) + 10px); bottom: calc(env(safe-area-inset-bottom) + 12px);
+    display: flex; flex-direction: column; align-items: center; gap: 14px; z-index: 5;
+  }
+  #stock.hidden { display: none; }
+  #stockSlots { display: flex; flex-direction: column-reverse; gap: 8px; }
+  .stocklabel {
+    font-size: 10px; font-weight: 900; letter-spacing: .12em; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6);
+    background: rgba(0,0,0,.35); border-radius: 999px; padding: 2px 8px;
+  }
+  .stockbtn {
+    position: relative; width: 58px; height: 58px; padding: 0; border: none; border-radius: 50%; cursor: pointer;
+    background: rgba(0,0,0,.28); box-shadow: 0 0 0 2px rgba(255,255,255,.55), 0 4px 10px rgba(0,0,0,.3);
+    touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  .stockbtn:active { transform: scale(.92); }
+  .stockbtn canvas { width: 58px; height: 58px; display: block; pointer-events: none; }
+  .stockbtn .key {
+    position: absolute; left: 50%; top: -9px; transform: translateX(-50%); height: 16px; padding: 0 6px; border-radius: 8px;
+    background: #fff; color: #222; font-size: 10px; font-weight: 900; line-height: 16px; text-align: center; white-space: nowrap;
+    box-shadow: 0 1px 3px rgba(0,0,0,.35);
+  }
+  body:not(.pcframe) .stockbtn .key { display: none; } /* スマホではキー表示なし（タップで使う） */
+  .stockbtn.new { animation: stockin .45s ease-out; }
+  @keyframes stockin { 0% { transform: scale(.2); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+  #effects {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    top: calc(env(safe-area-inset-top) + 62px); width: min(78%, 280px);
+    display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+  }
+  .effect {
+    display: none; background: rgba(0,0,0,.38); border-radius: 10px; padding: 5px 9px 7px;
+    color: #fff; font-size: 12px; font-weight: 700;
+  }
+  .effect.on { display: block; }
+  .effect .row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .effect .track { height: 6px; border-radius: 3px; background: rgba(255,255,255,.25); overflow: hidden; }
+  .effect .fill { height: 100%; width: 100%; border-radius: 3px; }
+
+  /* 画面（タイトル / ゲームオーバー） */
+  .screen {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; padding: 24px 16px;
+    color: #fff; text-align: center; background: rgba(10, 30, 50, .45);
+    backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+  }
+  .screen.hidden { display: none; }
+  .title {
+    font-size: 44px; font-weight: 900; letter-spacing: .04em; line-height: 1.1;
+    color: #b8ff7a; text-shadow: 0 4px 0 #2f7d2f, 0 8px 18px rgba(0,0,0,.35);
+  }
+  .sub { font-size: 14px; opacity: .92; line-height: 1.7; }
+  .btn {
+    margin-top: 8px; font: inherit; font-size: 22px; font-weight: 800; color: #fff;
+    background: linear-gradient(#63d06a, #34a53d); border: none; border-radius: 999px;
+    padding: 14px 44px; box-shadow: 0 5px 0 #23752a, 0 10px 20px rgba(0,0,0,.3);
+    cursor: pointer; touch-action: manipulation;
+  }
+  .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #23752a; }
+  .panel {
+    background: rgba(0,0,0,.35); border-radius: 16px; padding: 14px 26px; min-width: 220px;
+  }
+  .panel .big { font-size: 40px; font-weight: 900; }
+  .panel .small { font-size: 16px; font-weight: 700; opacity: .9; }
+  .newrec { color: #ffe066; font-weight: 900; font-size: 16px; display: none; }
+  .newrec.on { display: block; }
+  .note { font-size: 12px; opacity: .75; }
+  .btn2 {
+    font: inherit; font-size: 15px; font-weight: 800; color: #fff; cursor: pointer;
+    background: rgba(255,255,255,.14); border: 2px solid rgba(255,255,255,.7); border-radius: 999px;
+    padding: 9px 26px; touch-action: manipulation;
+  }
+  .btn2:active { transform: translateY(2px); }
+  .btnrow { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .rankbox { font-size: 14px; line-height: 1.6; min-width: 260px; max-width: 320px; }
+  .rankbox b { color: #ffe066; font-size: 18px; }
+  .rankbox .sub2 { font-size: 11px; opacity: .75; }
+  .rankform { display: flex; gap: 6px; margin-top: 8px; }
+  .rankform input {
+    flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 10px;
+    border: 2px solid rgba(255,255,255,.6); background: rgba(255,255,255,.95); color: #222;
+    -webkit-user-select: text; user-select: text;
+  }
+  .rankform button {
+    font: inherit; font-size: 15px; font-weight: 800; color: #fff; border: none; border-radius: 10px;
+    padding: 8px 14px; background: linear-gradient(#ffb340, #f08a00); cursor: pointer;
+  }
+  .rankform button:disabled { opacity: .5; }
+  #overScreen { overflow-y: auto; justify-content: flex-start; }
+  #overScreen > :first-child { margin-top: auto; }
+  #overScreen > :last-child { margin-bottom: auto; }
+  /* 名前登録モーダル */
+  .modal { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+    padding: 16px; background: rgba(5, 15, 30, .7); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+  .modal.hidden { display: none; }
+  .mcard { width: 100%; max-width: 330px; background: linear-gradient(#24476b, #172f4a); color: #fff; text-align: center;
+    border: 2px solid rgba(255,255,255,.35); border-radius: 20px; padding: 22px 18px 18px; box-shadow: 0 20px 40px rgba(0,0,0,.45);
+    animation: pop .25s ease-out; }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .mrank { font-size: 15px; font-weight: 800; }
+  .mrank b { display: block; font-size: 40px; line-height: 1.15; color: #ffe066; text-shadow: 0 3px 0 rgba(0,0,0,.3); }
+  .mmsg { font-size: 13px; opacity: .9; margin: 8px 0 12px; line-height: 1.6; }
+  .modal input { width: 100%; font: inherit; font-size: 18px; text-align: center; padding: 11px 12px; border-radius: 12px;
+    border: 2px solid rgba(255,255,255,.7); background: #fff; color: #222; -webkit-user-select: text; user-select: text; }
+  .mcount { font-size: 11px; opacity: .7; text-align: right; margin-top: 4px; }
+  .merr { font-size: 12px; color: #ff9a8a; min-height: 1.4em; margin-top: 4px; }
+  .mbtns { display: flex; gap: 8px; margin-top: 8px; }
+  .mbtns button { flex: 1; font: inherit; font-size: 16px; font-weight: 800; border-radius: 12px; padding: 11px 8px; cursor: pointer; border: none; }
+  .mbtns .ok { color: #fff; background: linear-gradient(#ffb340, #f08a00); box-shadow: 0 4px 0 #b86400; }
+  .mbtns .ok:disabled { opacity: .5; }
+  .mbtns .cancel { color: #fff; background: rgba(255,255,255,.14); border: 2px solid rgba(255,255,255,.5); }
+  .namebar { font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .namebar button { font: inherit; font-size: 12px; font-weight: 700; color: #fff; background: rgba(255,255,255,.15);
+    border: 1.5px solid rgba(255,255,255,.6); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+  .rankbox .btn3 { margin-top: 8px; font: inherit; font-size: 14px; font-weight: 800; color: #fff; border: none; border-radius: 10px;
+    padding: 8px 16px; background: linear-gradient(#ffb340, #f08a00); cursor: pointer; }
+  .rankcard { max-width: 380px; height: calc(100% - 24px); max-height: 640px; display: flex; flex-direction: column; gap: 8px; padding: 16px 14px 14px; }
+  .rankcard .htitle-main { margin-bottom: 0; }
+  .rankcard .ranklist { max-width: none; }
+  .ranknote { font-size: 12px; opacity: .8; }
+  .ranklist {
+    list-style: none; width: 100%; max-width: 360px; flex: 1; min-height: 0; overflow-y: auto;
+    background: rgba(255,255,255,.06); border-radius: 14px; padding: 6px; text-align: left;
+  }
+  .ranklist li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 9px; font-size: 14px; }
+  .ranklist li:nth-child(odd) { background: rgba(255,255,255,.05); }
+  .ranklist li.me { background: rgba(255, 210, 60, .3); outline: 2px solid #ffd23f; }
+  .ranklist .rk { width: 34px; text-align: right; font-weight: 900; flex: none; }
+  .ranklist li:nth-child(1) .rk { color: #ffd700; } .ranklist li:nth-child(2) .rk { color: #d8e0e8; } .ranklist li:nth-child(3) .rk { color: #e3a368; }
+  .ranklist .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ranklist .sc { font-weight: 800; flex: none; }
+  .ranklist .empty { justify-content: center; opacity: .7; }
+  #titleScreen { justify-content: flex-start; overflow-y: auto; gap: 10px;
+    padding-top: calc(env(safe-area-inset-top) + 20px); padding-bottom: calc(env(safe-area-inset-bottom) + 20px); }
+  #titleScreen > :first-child { margin-top: auto; }
+  #titleScreen > :last-child { margin-bottom: auto; }
+  #titleScreen .title { font-size: 46px; }
+  .btnpair { display: flex; gap: 10px; }
+  .top10 { width: 100%; max-width: 320px; background: rgba(0,0,0,.38); border-radius: 16px; padding: 10px 10px 6px; text-align: left; }
+  .top10head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px 6px;
+    font-size: 14px; font-weight: 900; letter-spacing: .1em; color: #ffe066; }
+  .top10scope { font-size: 10px; font-weight: 700; letter-spacing: 0; color: #fff; opacity: .7; }
+  .top10list { list-style: none; }
+  .top10list li { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 8px; font-size: 13px; line-height: 1.35; }
+  .top10list li:nth-child(odd) { background: rgba(255,255,255,.06); }
+  .top10list li.me { background: rgba(255, 210, 60, .28); }
+  .top10list .rk { flex: none; width: 24px; height: 20px; border-radius: 6px; text-align: center; font-weight: 900; font-size: 12px; line-height: 20px; background: rgba(255,255,255,.12); }
+  .top10list li:nth-child(1) .rk { background: #f5c518; color: #3a2a00; }
+  .top10list li:nth-child(2) .rk { background: #cfd8e3; color: #2a3440; }
+  .top10list li:nth-child(3) .rk { background: #d8935a; color: #3a1c00; }
+  .top10list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top10list .sc { flex: none; font-weight: 800; }
+  .top10list .empty { justify-content: center; opacity: .7; padding: 10px; }
+  .top10more { display: block; margin: 4px auto 0; font: inherit; font-size: 12px; font-weight: 700; color: #fff; opacity: .85;
+    background: none; border: none; padding: 4px 8px; cursor: pointer; }
+  .howtocard { max-width: 380px; max-height: calc(100% - 8px); overflow-y: auto; padding: 16px 14px 14px; text-align: left; }
+  .htitle-main { font-size: 22px; font-weight: 900; text-align: center; color: #b8ff7a; margin-bottom: 10px; }
+  .pcnote { font-size: 11px; opacity: .75; margin-top: 8px; line-height: 1.5; }
+  .howto { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+  .hsec { background: rgba(0,0,0,.35); border-radius: 14px; padding: 10px 12px; }
+  .htitle { font-size: 13px; font-weight: 800; color: #b8ff7a; margin-bottom: 6px; }
+  .rules { list-style: none; font-size: 12.5px; line-height: 1.55; }
+  .rules li { padding-left: 1em; text-indent: -1em; }
+  .rules li::before { content: '・'; }
+  .warnc { color: #ff8a7a; font-weight: 700; }
+  .legend { display: grid; grid-template-columns: 1fr; gap: 5px; margin-bottom: 6px; }
+  .litem { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 1.3; }
+  .lname { flex: 1; }
+  .lpct { flex: none; font-size: 11px; font-weight: 800; background: rgba(255,255,255,.18); border-radius: 999px; padding: 2px 8px; }
+  .licon { flex: none; width: 38px; height: 38px; }
+  .lname b { font-size: 12.5px; }
+  .lname small { display: block; font-size: 11px; opacity: .85; }
+  .lnote { font-size: 11px; opacity: .85; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="cv"></canvas>
+
+  <div id="hud">
+    <div>
+      <div class="label">HEIGHT</div>
+      <div id="heightVal">0 cm</div>
+    </div>
+    <div>
+      <div class="label" style="text-align:right">BEST</div>
+      <div id="bestVal">0 cm</div>
+    </div>
+  </div>
+  <div id="effects">
+    <div class="effect" id="fxGravity"><div class="row"><span class="name"></span><span class="time"></span></div><div class="track"><div class="fill"></div></div></div>
+    <div class="effect" id="fxBar"><div class="row"><span class="name"></span><span class="time"></span></div><div class="track"><div class="fill"></div></div></div>
+  </div>
+
+  <div id="stock" class="hidden">
+    <div class="stocklabel">STOCK</div>
+    <div id="stockSlots"></div>
+  </div>
+
+  <div class="screen" id="titleScreen">
+    <div class="title">ケロ<br>ジャンプ</div>
+    <div class="sub">タップでジャンプ！ 傾けて移動！<br>枝が折れる前に、上へ上へ！</div>
+    <div class="btnrow">
+      <button class="btn" id="startBtn">スタート</button>
+      <div class="btnpair">
+        <button class="btn2" id="howtoBtn">あそびかた</button>
+        <button class="btn2" id="rankBtnTitle">ランキング</button>
+      </div>
+      <div class="namebar"><span id="nameLabel">なまえ：ななしさん</span><button id="nameEditBtn">登録</button></div>
+    </div>
+    <div class="top10">
+      <div class="top10head"><span>TOP 10</span><span class="top10scope" id="top10Scope"></span></div>
+      <ol class="top10list" id="top10List"><li class="empty">読み込み中…</li></ol>
+      <button class="top10more" id="top10More">100位まで見る ›</button>
+    </div>
+  </div>
+
+  <div class="screen hidden" id="overScreen">
+    <div class="title" style="font-size:36px">ゲームオーバー</div>
+    <div class="panel">
+      <div class="small">今回の距離</div>
+      <div class="big" id="resultVal">0 cm</div>
+      <div class="newrec" id="newRec">★ ベスト更新！ ★</div>
+      <div class="small" id="resultBest">ベスト 0 cm</div>
+    </div>
+    <div class="panel rankbox" id="rankBox"></div>
+    <div class="btnrow">
+      <button class="btn" id="retryBtn">リトライ</button>
+      <button class="btn2" id="rankBtnOver">ランキングを見る</button>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="rankScreen" role="dialog" aria-modal="true" aria-labelledby="rankTitle">
+    <div class="mcard rankcard">
+      <div class="htitle-main" id="rankTitle">ランキング</div>
+      <div class="ranknote" id="rankNote"></div>
+      <ol class="ranklist" id="rankList"></ol>
+      <div class="mbtns"><button class="ok" id="rankClose">とじる</button></div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="howtoModal" role="dialog" aria-modal="true" aria-labelledby="howtoTitle">
+    <div class="mcard howtocard">
+      <div class="htitle-main" id="howtoTitle">あそびかた</div>
+        <div class="howto">
+          <div class="hsec">
+            <div class="htitle">ルール</div>
+            <ul class="rules">
+              <li><b>タップ</b>でジャンプ。<b>スマホを傾ける</b>と左右に動く（空中でもOK）</li>
+              <li>画面の左右はつながっている</li>
+              <li>枝は <b id="ruleBreak">0.5</b> 秒で折れる。<span class="warnc">赤く揺れたら</span>すぐ跳ぼう</li>
+              <li>足場から<b>1 画面以上落ちる</b>と落下ダメージでゲームオーバー（下の枝へ少しずつ降りるのはOK）</li>
+              <li>1 ジャンプ分の高さ = 10 cm。最高到達点が記録</li>
+              <li>高く登るほど 昼 → 夕焼け → 夜 → <b>宇宙</b> へ！</li>
+            </ul>
+          </div>
+          <div class="hsec">
+            <div class="htitle">アイテム（重なると取得・<span id="ruleDur">10</span> 秒間）</div>
+            <div class="legend" id="legendGravity"></div>
+            <div class="legend" id="legendBar"></div>
+            <div class="lnote">● 惑星の丸＝グラビティ（重力が弱くなり高く飛べる）<br>■ 葉っぱの四角＝枝強化（枝が折れるまでの時間が延びる）<br>グラビティ中に別のグラビティを取ると<b>右下に1個だけストック</b>。タップ（PCは Shift キー）で好きな時に使える<br>枝強化は後から取った方で上書き。％は同じ系統の中での出やすさ</div>
+          </div>
+        </div>
+      <div class="pcnote">PC：←→キー / マウスドラッグで移動、クリック・スペースでジャンプ、Shift キーでストック使用、Esc でゲームオーバー</div>
+      <div class="mbtns"><button class="ok" id="howtoClose">とじる</button></div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="nameModal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <div class="mcard">
+      <div class="mrank" id="mTitle"></div>
+      <div class="mmsg" id="mMsg"></div>
+      <input id="mName" maxlength="12" placeholder="なまえ（12文字まで）" autocomplete="nickname" enterkeyhint="done">
+      <div class="mcount" id="mCount">0 / 12</div>
+      <div class="merr" id="mErr"></div>
+      <div class="mbtns">
+        <button class="cancel" id="mCancel">あとで</button>
+        <button class="ok" id="mOk">登録する</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* =====================================================================
+ *  調整用の定数（単位：ワールド座標。画面の横幅 = WORLD_WIDTH）
+ * ===================================================================== */
+const WORLD_WIDTH        = 400;    // 画面横幅のワールド単位（この幅に合わせて拡大縮小）
+const GRAVITY            = 2000;   // 重力加速度 [単位/s²]
+const JUMP_VELOCITY      = 950;    // ジャンプの上向き初速 [単位/s]
+const MOVE_SPEED         = 320;    // 左右移動の最高速度 [単位/s]
+const MOVE_RESPONSE      = 10;     // 左右速度の追従の速さ（大きいほどキビキビ）
+const TILT_MAX_ANGLE     = 25;     // この角度(度)傾けると最高速度
+const TILT_DEADZONE      = 2;      // この角度(度)以下の傾きは無視
+const DRAG_RANGE_PX      = 80;     // マウスドラッグでこのピクセル動かすと最高速度
+const CHARGE_TIME        = 0.08;   // ジャンプ前の「溜め」時間 [s]
+const JUMP_BUFFER_TIME   = 0.12;   // 着地直前のタップを受け付ける猶予 [s]
+
+const BAR_BREAK_TIME     = 0.5;    // バーが折れるまでの時間 [s]（基本）
+const BAR_WARN_RATIO     = 0.4;    // 折れるまでの時間のこの割合を過ぎたら警告（揺れ・変色）
+const BAR_THICKNESS      = 12;     // バーの太さ
+const BAR_GAP_MIN        = 0.38;   // バー間隔（1ジャンプ高さに対する比）序盤
+const BAR_GAP_MAX        = 0.78;   // バー間隔（同）高難度時
+const BAR_GAP_LIMIT      = 0.85;   // バー間隔の上限（詰み防止。1未満にすること）
+// 枝の幅：高さ(cm)ごとの基準幅。間は滑らかに補間し、最後の値より上はその幅のまま（実際は ±15% のばらつき）
+const BAR_WIDTH_BY_CM = [
+  [0,    150],  // スタート直後
+  [300,  120],
+  [600,   95],  // 夕焼け〜夜
+  [1000,  72],  // 宇宙に到達
+  [1500,  56],
+  [2000,  44],  // これ以上は狭くならない
+];
+function barWidthAt(cm) {
+  const T = BAR_WIDTH_BY_CM;
+  if (cm <= T[0][0]) return T[0][1];
+  for (let i = 0; i < T.length - 1; i++) {
+    if (cm <= T[i + 1][0]) return lerp(T[i][1], T[i + 1][1], (cm - T[i][0]) / (T[i + 1][0] - T[i][0]));
+  }
+  return T[T.length - 1][1];
+}
+const DIFFICULTY_JUMPS   = 220;    // 何ジャンプ分の高さで難易度が最大になるか
+
+const ITEM_DURATION      = 10;     // アイテム効果の持続時間 [s]（全アイテム共通の初期値）
+const ITEM_SPAWN_CHANCE  = 0.16;   // バー1本ごとにアイテムが出る確率
+const GRAVITY_STOCK_MAX  = 1;      // グラビティをストックできる最大数（満杯の時は今の効果を上書き）
+const ITEM_GROUP_WEIGHT  = { gravity: 0.5, bar: 0.5 }; // アイテムが出たとき、グラビティ系／枝強化系のどちらになるかの比率
+
+const FALL_DEATH_SCREENS = 1;      // 最後に立っていた足場からこの画面数以上落ちると落下ダメージで死亡
+                                   // （ジャンプで上がった分は数えない。小さく下の枝へ降りるのはOK）
+const BAR_KEEP_SCREENS   = 8;      // 最高到達点からこの画面数より下の枝は破棄（下へ降りる用に残しておく範囲）
+const BG_BLUR            = 6;      // 背景（空・太陽・月・雲・惑星）のぼかしの強さ。0 でぼかしなし
+const BG_SPACE_CM        = 1000;   // この高さ(cm)で背景が完全に宇宙になる（昼→夕方→夜→宇宙）
+const CM_PER_JUMP        = 10;     // 1ジャンプ分の高さ = 10cm
+const JUMP_HEIGHT        = JUMP_VELOCITY * JUMP_VELOCITY / (2 * GRAVITY); // 通常ジャンプの高さ（スコア換算の基準）
+
+// アイテム定義（weight = 同じ系統の中での出現確率。duration を個別に変えてもOK）
+const ITEM_COLORS = { blue: '#2f7fff', yellow: '#f5c518', red: '#e53935' };
+const ITEM_TYPES = {
+  grav2:  { group: 'gravity', name: 'グラビティ 1/2',  gravityMul: 1/2,  weight: 0.70, duration: ITEM_DURATION, color: ITEM_COLORS.blue,   label: '1/2' },
+  grav4:  { group: 'gravity', name: 'グラビティ 1/4',  gravityMul: 1/4,  weight: 0.25, duration: ITEM_DURATION, color: ITEM_COLORS.yellow, label: '1/4' },
+  grav10: { group: 'gravity', name: 'グラビティ 1/10', gravityMul: 1/10, weight: 0.05, duration: ITEM_DURATION, color: ITEM_COLORS.red,    label: '1/10' },
+  bar1:   { group: 'bar', name: '枝強化1 +0.5秒', breakExtend: 0.5, weight: 0.70, duration: ITEM_DURATION, color: ITEM_COLORS.blue,   label: '+0.5' },
+  bar2:   { group: 'bar', name: '枝強化2 +1秒',   breakExtend: 1.0, weight: 0.30, duration: ITEM_DURATION, color: ITEM_COLORS.yellow, label: '+1' },
+};
+function pickWeighted(entries) { // entries: [[値, 重み], ...]
+  const total = entries.reduce((a, e) => a + e[1], 0);
+  let r = Math.random() * total;
+  for (const [v, w] of entries) { if ((r -= w) < 0) return v; }
+  return entries[entries.length - 1][0];
+}
+function randomItemType() {
+  const group = pickWeighted(Object.entries(ITEM_GROUP_WEIGHT));
+  return pickWeighted(Object.values(ITEM_TYPES).filter(t => t.group === group).map(t => [t, t.weight]));
+}
+const BEST_KEY = 'kerojump.best';
+
+// ランキング
+const RANK_API        = '/api/ranking';  // サーバーのランキングAPI（server.py）。使えない時はこの端末だけのランキングになる
+const RANK_MAX        = 100;             // 登録できる順位（1〜100位）
+const RANK_LINE_COUNT = 10;              // ゲーム画面に高さのラインを引く順位（上位10位）
+const RANK_NAME_MAX   = 12;              // 名前の最大文字数
+const RANK_LOCAL_KEY  = 'kerojump.localRanking';
+const NAME_KEY        = 'kerojump.name';
+const DEFAULT_NAME    = 'ななしさん';         // 名前の初期設定（未登録・空欄のときに使う）
+
+/* ===================================================================== */
+const $ = (id) => document.getElementById(id);
+const cv = $('cv');
+const ctx = cv.getContext('2d');
+const gameEl = $('game');
+
+let scale = 1, viewH = 700, dpr = 1;
+const FRAME_W = 400, FRAME_H = 860; // PC 表示時のスマホ相当の大きさ（CSS px）
+function fitLayout() {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const pc = vw > vh * 0.75; // スマホ縦画面より横長なら「スマホ枠」表示
+  document.body.classList.toggle('pcframe', pc);
+  if (pc) {
+    const k = Math.min(vh / FRAME_H, vw / FRAME_W);
+    gameEl.style.transform = `translateX(-50%) scale(${k})`;
+    gameEl.style.top = Math.max(0, (vh - FRAME_H * k) / 2) + 'px';
+  } else {
+    gameEl.style.transform = ''; gameEl.style.top = '';
+  }
+}
+function resize() {
+  fitLayout();
+  const r = gameEl.getBoundingClientRect();
+  dpr = Math.min(window.devicePixelRatio || 1, 3);
+  cv.width = Math.round(r.width * dpr);
+  cv.height = Math.round(r.height * dpr);
+  scale = r.width / WORLD_WIDTH;
+  viewH = r.height / scale;
+}
+window.addEventListener('resize', resize);
+resize();
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
+function wrapDx(a, b) { // 左右ループを考慮した x の差
+  let d = a - b;
+  d = ((d + WORLD_WIDTH / 2) % WORLD_WIDTH + WORLD_WIDTH) % WORLD_WIDTH - WORLD_WIDTH / 2;
+  return d;
+}
+const toCm = (y) => Math.max(0, Math.round(y / JUMP_HEIGHT * CM_PER_JUMP));
+
+let best = 0;
+try { best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch (e) {}
+
+/* ---------------- 入力 ---------------- */
+const input = { left: false, right: false, dragging: false, dragStartX: 0, drag: 0, tilt: 0, hasTilt: false };
+
+function onOrientation(e) {
+  if (e.gamma == null) return;
+  input.hasTilt = true;
+  let g = e.gamma;
+  const a = Math.abs(g);
+  input.tilt = a < TILT_DEADZONE ? 0 : Math.sign(g) * clamp((a - TILT_DEADZONE) / (TILT_MAX_ANGLE - TILT_DEADZONE), 0, 1);
+}
+async function enableTilt() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const res = await DeviceOrientationEvent.requestPermission();
+      if (res !== 'granted') return;
+    }
+    window.addEventListener('deviceorientation', onOrientation);
+  } catch (e) { /* 許可されなくてもキー/ドラッグで遊べる */ }
+}
+function steer() { // -1 .. 1
+  if (input.left || input.right) return (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  if (input.dragging && input.drag !== 0) return input.drag;
+  return input.hasTilt ? input.tilt : 0;
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.target && e.target.tagName === 'INPUT') { // 名前入力中はゲーム操作しない
+    if (e.key === 'Enter') { e.preventDefault(); if (!e.isComposing) modalOk(); }
+    else if (e.key === 'Escape') closeNameModal();
+    return;
+  }
+  if (!$('nameModal').classList.contains('hidden')) return;
+  if (!$('howtoModal').classList.contains('hidden')) { if (e.key === 'Escape' || e.key === 'Enter') closeHowto(); return; }
+  if (e.key === 'Escape') { // Esc でその場でゲームオーバー（記録・ランキング登録は通常どおり）
+    if (game.state === 'playing') { e.preventDefault(); die(); }
+    return;
+  }
+  if (!$('rankScreen').classList.contains('hidden')) { if (e.key === 'Escape' || e.key === 'Enter') closeRanking(); return; }
+  if (e.key === 'Shift') { if (game.state === 'playing' && !e.repeat) useStock(0); return; } // Shift でストックを使う
+  if (/^[1-9]$/.test(e.key)) { if (game.state === 'playing') useStock(+e.key - 1); return; }
+  if (e.key === 'ArrowLeft' || e.key === 'a') input.left = true;
+  else if (e.key === 'ArrowRight' || e.key === 'd') input.right = true;
+  else if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w') {
+    e.preventDefault();
+    if (game.state === 'playing') requestJump();
+  } else if (e.key === 'Enter') {
+    if (game.state === 'title' || game.state === 'over') startGame();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'a') input.left = false;
+  else if (e.key === 'ArrowRight' || e.key === 'd') input.right = false;
+});
+cv.addEventListener('pointerdown', (e) => {
+  if (game.state !== 'playing') return;
+  input.dragging = true; input.dragStartX = e.clientX; input.drag = 0;
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  requestJump(); // タップ（クリック）でジャンプ
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!input.dragging) return;
+  const dx = e.clientX - input.dragStartX;
+  input.drag = Math.abs(dx) < 6 ? 0 : clamp(dx / DRAG_RANGE_PX, -1, 1);
+});
+const endDrag = () => { input.dragging = false; input.drag = 0; };
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+
+/* ---------------- ゲーム状態 ---------------- */
+const game = {
+  state: 'title',   // title | playing | dying | over
+  time: 0, camY: 0, shake: 0, dyingT: 0,
+  bestY: 0,         // 今回の最高到達点（スコア）
+  bars: [], items: [], particles: [],
+  nextBarY: 0, barCount: 0, zone: 0, zoneMsg: '', zoneMsgT: 0,
+  rankLines: [], rankMsg: '', rankMsgSub: '', rankMsgT: 0, lastScore: 0, submitted: false,
+  fx: { gravity: null, bar: null },
+  gravStock: [],    // ストック中のグラビティ（ITEM_TYPES の要素）
+  popTexts: [],
+};
+const frog = {
+  x: WORLD_WIDTH / 2, y: 0, vx: 0, vy: 0,
+  state: 'ground',  // ground | charge | air | dead
+  bar: null, chargeT: 0, legExt: 0, legTarget: 0, squash: 0,
+  footY: 0, jumpBuffer: 0, jumping: false,
+};
+
+function currentGravity() { return GRAVITY * (game.fx.gravity ? game.fx.gravity.type.gravityMul : 1); }
+function currentBreakTime() { return BAR_BREAK_TIME + (game.fx.bar ? game.fx.bar.type.breakExtend : 0); }
+
+function makeLeaves(w) {
+  const n = 1 + Math.floor(Math.random() * 3);
+  const arr = [];
+  for (let i = 0; i < n; i++) arr.push({ t: rand(-0.42, 0.42), up: Math.random() < 0.6, s: rand(0.8, 1.2), rot: rand(-0.5, 0.5) });
+  return arr;
+}
+function addBar(x, y, w, opts = {}) {
+  const b = { x, y, w, state: 'ok', standT: 0, breakT: 0, pieces: null, leaves: makeLeaves(w), ground: !!opts.ground, seed: Math.random() * 1000 };
+  game.bars.push(b);
+  return b;
+}
+function generateBarsUntil(topY) {
+  while (game.nextBarY < topY) {
+    const y = game.nextBarY;
+    const diff = clamp(y / (JUMP_HEIGHT * DIFFICULTY_JUMPS), 0, 1);
+    const w = barWidthAt(y / JUMP_HEIGHT * CM_PER_JUMP) * rand(0.85, 1.15);
+    const x = rand(w / 2 + 6, WORLD_WIDTH - w / 2 - 6);
+    addBar(x, y, w);
+    game.barCount++;
+    // 序盤はときどき同じくらいの高さにもう1本
+    if (Math.random() < (1 - diff) * 0.3) {
+      const w2 = w * rand(0.7, 1);
+      let x2 = x + (Math.random() < 0.5 ? -1 : 1) * rand(w / 2 + w2 / 2 + 30, WORLD_WIDTH * 0.6);
+      x2 = clamp(((x2 % WORLD_WIDTH) + WORLD_WIDTH) % WORLD_WIDTH, w2 / 2 + 6, WORLD_WIDTH - w2 / 2 - 6);
+      if (Math.abs(x2 - x) > (w + w2) / 2 + 20) addBar(x2, y + rand(-20, 20), w2);
+    }
+    // アイテム（バーの近くの空中）
+    if (game.barCount > 3 && Math.random() < ITEM_SPAWN_CHANCE) {
+      const type = randomItemType();
+      game.items.push({ x: clamp(x + rand(-w / 2, w / 2), 24, WORLD_WIDTH - 24), y: y + rand(55, 120), type, phase: Math.random() * 6.28 });
+    }
+    const gapRatio = Math.min(BAR_GAP_LIMIT, lerp(BAR_GAP_MIN, BAR_GAP_MAX, diff) + rand(-0.05, 0.08));
+    game.nextBarY = y + JUMP_HEIGHT * gapRatio;
+  }
+}
+
+function resetWorld() {
+  game.bars = []; game.items = []; game.particles = [];
+  game.fx.gravity = null; game.fx.bar = null;
+  game.gravStock = []; game.popTexts = []; renderStock();
+  game.camY = -viewH * 0.18; game.shake = 0; game.dyingT = 0; game.bestY = 0; game.barCount = 0; game.zone = 0; game.zoneMsgT = 0; game.rankMsgT = 0;
+  setupRankLines();
+  addBar(WORLD_WIDTH / 2, 0, WORLD_WIDTH, { ground: true }); // スタート地点の地面（折れない）
+  game.nextBarY = JUMP_HEIGHT * 0.45;
+  generateBarsUntil(viewH * 2);
+  Object.assign(frog, { x: WORLD_WIDTH / 2, y: 0, vx: 0, vy: 0, state: 'ground', bar: game.bars[0],
+    chargeT: 0, legExt: 0, legTarget: 0, squash: 0, footY: 0, jumpBuffer: 0, jumping: false });
+}
+
+/* ---------------- フロッグの動作 ---------------- */
+function requestJump() {
+  if (frog.state === 'ground') { frog.state = 'charge'; frog.chargeT = 0; }
+  else if (frog.state === 'air') frog.jumpBuffer = JUMP_BUFFER_TIME;
+}
+function launch() {
+  frog.state = 'air'; frog.vy = JUMP_VELOCITY; frog.jumping = true;
+  if (frog.bar) frog.bar.standT = 0;
+  frog.bar = null; frog.footY = frog.y; // 落下距離の基準＝最後の足場の高さ
+  // 足を蹴った位置に土ぼこり
+  for (let i = 0; i < 6; i++) spawnParticle(frog.x + rand(-10, 10), frog.y, rand(-60, 60), rand(10, 60), '#ffffffaa', 0.35, 3);
+}
+function startFalling() { // バーが折れた／端から落ちた
+  frog.state = 'air'; frog.vy = Math.min(frog.vy, 0); frog.jumping = false;
+  if (frog.bar) frog.bar.standT = 0;
+  frog.bar = null; frog.footY = frog.y; // 落下距離の基準＝最後の足場の高さ
+}
+function onBar(b, x) {
+  if (b.ground) return true;
+  return Math.abs(wrapDx(x, b.x)) <= b.w / 2 + 8;
+}
+function land(b) {
+  frog.y = b.y; frog.vy = 0; frog.state = 'ground'; frog.bar = b; frog.jumping = false;
+  b.standT = 0; frog.squash = 1; frog.footY = frog.y;
+  for (let i = 0; i < 8; i++) spawnParticle(frog.x + rand(-14, 14), b.y, rand(-80, 80), rand(20, 90), b.ground ? '#cfeaa0' : '#d8b48a', 0.4, 3);
+  if (frog.jumpBuffer > 0) { frog.jumpBuffer = 0; frog.state = 'charge'; frog.chargeT = 0; }
+}
+function breakBar(b) {
+  b.state = 'broken'; b.breakT = 0;
+  const half = b.w / 2;
+  b.pieces = [
+    { dx: -half / 2, w: half, side: -1, x: b.x - half / 2, y: b.y, vx: rand(-60, -20), vy: rand(40, 120), rot: 0, vr: rand(-4, -2) },
+    { dx:  half / 2, w: half, side:  1, x: b.x + half / 2, y: b.y, vx: rand(20, 60),   vy: rand(40, 120), rot: 0, vr: rand(2, 4) },
+  ];
+  for (let i = 0; i < 14; i++) spawnParticle(b.x + rand(-8, 8), b.y - 6, rand(-160, 160), rand(-20, 200), Math.random() < 0.5 ? '#8a5a2b' : '#c48a4a', 0.8, rand(2, 4), true);
+  if (frog.bar === b) startFalling();
+}
+function spawnParticle(x, y, vx, vy, color, life, size, grav) {
+  game.particles.push({ x, y, vx, vy, color, life, max: life, size, grav: !!grav });
+}
+function pickItem(it) {
+  const t = it.type;
+  if (t.group === 'gravity' && game.fx.gravity && game.gravStock.length < GRAVITY_STOCK_MAX) {
+    // グラビティ効果中に取ったらストックへ
+    game.gravStock.push(t);
+    renderStock(true);
+    game.popTexts.push({ x: it.x, y: it.y, text: 'ストック！', color: t.color, t: 0 });
+  } else {
+    game.fx[t.group] = { type: t, remain: t.duration }; // 枝強化（とストック満杯時のグラビティ）は上書き
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    spawnParticle(it.x, it.y, Math.cos(a) * 160, Math.sin(a) * 160, t.color, 0.5, 3.5);
+  }
+}
+function die() {
+  $('stock').classList.add('hidden');
+  frog.state = 'dead'; frog.vx = 0; frog.vy = 0;
+  game.state = 'dying'; game.dyingT = 0; game.shake = 0.5;
+  const score = toCm(game.bestY);
+  const isNew = score > best;
+  if (isNew) { best = score; try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {} }
+  $('resultVal').textContent = score + ' cm';
+  $('resultBest').textContent = 'ベスト ' + best + ' cm';
+  $('newRec').classList.toggle('on', isNew && score > 0);
+  game.lastScore = score; game.submitted = false; game.submitting = false; game.pendingNameModal = false;
+  $('rankBox').textContent = 'ランキングを確認中…';
+  fetchRanking().then(() => renderRankBox());
+}
+
+/* ---------------- 更新 ---------------- */
+function step(h) {
+  game.time += h;
+
+  // エフェクト残り時間
+  for (const g of ['gravity', 'bar']) {
+    const f = game.fx[g];
+    if (f) { f.remain -= h; if (f.remain <= 0) game.fx[g] = null; }
+  }
+
+  if (game.state === 'playing') {
+    // 左右移動（地上でも空中でも傾きで操作）
+    const target = steer() * MOVE_SPEED;
+    frog.vx += (target - frog.vx) * Math.min(1, MOVE_RESPONSE * h);
+    frog.x = ((frog.x + frog.vx * h) % WORLD_WIDTH + WORLD_WIDTH) % WORLD_WIDTH;
+    if (frog.jumpBuffer > 0) frog.jumpBuffer -= h;
+
+    if (frog.state === 'ground' || frog.state === 'charge') {
+      const b = frog.bar;
+      if (!b || b.state !== 'ok' || !onBar(b, frog.x)) startFalling();
+      else {
+        frog.y = b.y;
+        if (!b.ground) {
+          b.standT += h;
+          if (b.standT >= currentBreakTime()) breakBar(b);
+        }
+        if (frog.state === 'charge') {
+          frog.chargeT += h;
+          if (frog.chargeT >= CHARGE_TIME && frog.state === 'charge') launch();
+        }
+      }
+    }
+    if (frog.state === 'air') {
+      // 重力による加速度運動：v -= g·dt、y += v·dt（放物線）
+      const prevY = frog.y;
+      frog.vy -= currentGravity() * h;
+      frog.y += frog.vy * h;
+      // 着地判定：落下中に足元がバー上面を上→下へ通過したときのみ
+      if (frog.vy < 0) {
+        for (const b of game.bars) {
+          if (b.state !== 'ok') continue;
+          if (prevY >= b.y && frog.y <= b.y && onBar(b, frog.x)) { land(b); break; }
+        }
+      }
+    }
+    game.bestY = Math.max(game.bestY, frog.y);
+
+    // 落下死
+    // 落下ダメージ：最後の足場より 1 画面以上下まで落ちたら死亡（上昇分は数えない）
+    if (frog.state === 'air' && frog.footY - frog.y >= FALL_DEATH_SCREENS * viewH) die();
+
+    // アイテム取得（重なったら）
+    const bodyY = frog.y + 30;
+    for (let i = game.items.length - 1; i >= 0; i--) {
+      const it = game.items[i];
+      const dx = wrapDx(frog.x, it.x), dy = bodyY - it.y;
+      if (dx * dx + dy * dy < 36 * 36) { pickItem(it); game.items.splice(i, 1); }
+    }
+  }
+
+  // 足の伸び：溜め(-) → 伸びる(1) → 空中で伸びたまま → 着地で縮む(0)
+  frog.legTarget = frog.state === 'charge' ? -0.45 : frog.state === 'air' ? (frog.jumping ? 1 : 0.55) : 0;
+  const rate = frog.legTarget > frog.legExt ? 16 : 9;
+  frog.legExt += (frog.legTarget - frog.legExt) * Math.min(1, rate * h);
+  frog.squash = Math.max(0, frog.squash - h * 5);
+
+  // 折れたバーの破片
+  for (const b of game.bars) {
+    if (b.state !== 'broken') continue;
+    b.breakT += h;
+    for (const p of b.pieces) { p.vy -= GRAVITY * 0.6 * h; p.x += p.vx * h; p.y += p.vy * h; p.rot += p.vr * h; }
+  }
+  // パーティクル
+  for (let i = game.particles.length - 1; i >= 0; i--) {
+    const p = game.particles[i];
+    p.life -= h;
+    if (p.life <= 0) { game.particles.splice(i, 1); continue; }
+    if (p.grav) p.vy -= GRAVITY * 0.5 * h; else { p.vx *= 1 - 3 * h; p.vy *= 1 - 3 * h; }
+    p.x += p.vx * h; p.y += p.vy * h;
+  }
+}
+
+function update(dt) {
+  // 大きな dt でもすり抜けないよう分割して計算
+  const n = Math.max(1, Math.ceil(dt / (1 / 120)));
+  for (let i = 0; i < n; i++) step(dt / n);
+
+  if (game.state === 'dying') {
+    game.dyingT += dt;
+    if (game.dyingT > 1.4 && game.state === 'dying') {
+      game.state = 'over';
+      $('overScreen').classList.remove('hidden');
+      if (game.pendingNameModal) { game.pendingNameModal = false; openNameModal('rank'); }
+    }
+  }
+  game.shake = Math.max(0, game.shake - dt);
+  for (const p of game.popTexts) p.t += dt;
+  game.popTexts = game.popTexts.filter(p => p.t < 1.1);
+  // ランキングのラインを超えたか
+  game.rankMsgT = Math.max(0, game.rankMsgT - dt);
+  if (game.state === 'playing') {
+    const cm = toCm(game.bestY);
+    let top = 0;
+    for (const l of game.rankLines) {
+      if (!l.passed && cm > l.score) { l.passed = true; if (!top || l.rank < top) top = l.rank; }
+    }
+    if (top) {
+      const l = game.rankLines.find(x => x.rank === top);
+      game.rankMsg = `現在${top}位の記録を超えました！`;
+      game.rankMsgSub = `${top}位 ${l.name} さん（${l.score}cm）`;
+      game.rankMsgT = 2.8;
+    }
+  }
+  // ゾーン到達（夕焼け・夜空・宇宙）
+  game.zoneMsgT = Math.max(0, game.zoneMsgT - dt);
+  if (game.state === 'playing' && game.zone < ZONES.length && fracOf(game.bestY) >= ZONES[game.zone].at) {
+    game.zoneMsg = ZONES[game.zone].name; game.zoneMsgT = 2.6; game.zone++;
+  }
+
+  // カメラ：カエルを画面下から 35% の位置に追従（落下時も画面外に出ないようにする）
+  const target = frog.y - viewH * 0.35;
+  game.camY += (target - game.camY) * Math.min(1, dt * 7);
+  game.camY = clamp(game.camY, frog.y - viewH * 0.75, frog.y - viewH * 0.12);
+
+  // バーの生成と破棄
+  generateBarsUntil(game.camY + viewH * 2);
+  const floor = Math.min(game.camY - viewH * 1.5, game.bestY - BAR_KEEP_SCREENS * viewH);
+  game.bars = game.bars.filter(b => b.y > floor - 50 && !(b.state === 'broken' && b.breakT > 3));
+  game.items = game.items.filter(it => it.y > floor);
+
+  // HUD
+  $('heightVal').textContent = toCm(frog.y) + ' cm';
+  $('bestVal').textContent = Math.max(best, toCm(game.bestY)) + ' cm';
+  updateFxHud('gravity', $('fxGravity'));
+  updateFxHud('bar', $('fxBar'));
+}
+function updateFxHud(group, el) {
+  const f = game.fx[group];
+  el.classList.toggle('on', !!f);
+  if (!f) return;
+  el.querySelector('.name').textContent = f.type.name;
+  el.querySelector('.time').textContent = f.remain.toFixed(1) + 's';
+  const fill = el.querySelector('.fill');
+  fill.style.width = (f.remain / f.type.duration * 100) + '%';
+  fill.style.background = f.type.color;
+}
+
+/* ---------------- 描画 ---------------- */
+// 背景の色（[高さの割合(0〜1, 1 = BG_SPACE_CM), 上の色, 下の色]）
+const SKY = [
+  [0.00, [110, 198, 255], [214, 241, 255]],  // 昼
+  [0.25, [ 80, 165, 245], [190, 230, 252]],  // 高い青空
+  [0.40, [255, 125,  90], [255, 210, 125]],  // 夕焼け
+  [0.55, [120,  60, 130], [240, 130, 110]],  // 夕暮れ
+  [0.70, [ 22,  32,  90], [ 70,  55, 125]],  // 夜
+  [0.85, [  6,   8,  35], [ 25,  20,  70]],  // 成層圏
+  [1.00, [  1,   1,   8], [  8,   4,  22]],  // 宇宙
+];
+const ZONES = [ // 到達時に表示するゾーン名
+  { at: 0.40, name: '夕焼けゾーン' },
+  { at: 0.70, name: '夜空ゾーン' },
+  { at: 1.00, name: '宇宙に到達！' },
+];
+function skyAt(f) {
+  for (let i = 0; i < SKY.length - 1; i++) {
+    const a = SKY[i], b = SKY[i + 1];
+    if (f <= b[0]) {
+      const t = clamp((f - a[0]) / (b[0] - a[0]), 0, 1);
+      return [a[1].map((v, k) => lerp(v, b[1][k], t)), a[2].map((v, k) => lerp(v, b[2][k], t))];
+    }
+  }
+  const l = SKY[SKY.length - 1];
+  return [l[1], l[2]];
+}
+const rgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+const STARS = Array.from({ length: 140 }, () => ({ x: Math.random() * WORLD_WIDTH, y: Math.random(), r: rand(0.5, 1.9), tw: Math.random() * 6, hue: Math.random() }));
+const CLOUDS = Array.from({ length: 7 }, (_, i) => ({ x: Math.random() * WORLD_WIDTH, y: i / 7, s: rand(0.7, 1.3) }));
+const SPACE_OBJS = [ // 宇宙の天体（y は 0〜1 で、ゆっくり流れる）
+  { kind: 'ringed', x: 0.74, y: 0.10, r: 34, c1: '#f2c27b', c2: '#c98a45', ring: '#f7e2b8' },
+  { kind: 'planet', x: 0.18, y: 0.42, r: 14, c1: '#ff8a7a', c2: '#b23a3a' },
+  { kind: 'earth',  x: 0.62, y: 0.78, r: 48 },
+  { kind: 'planet', x: 0.30, y: 0.95, r: 9,  c1: '#9be7ff', c2: '#3a7bd5' },
+];
+const fracOf = (y) => (y / JUMP_HEIGHT * CM_PER_JUMP) / BG_SPACE_CM; // 高さ → 背景の進み具合
+
+// layer: 'all'＝全部 / 'blur'＝ぼかす遠景（空・太陽・月・宇宙・雲） / 'sharp'＝くっきり描くもの（星・ゾーン表示）
+function drawLowerSky(c, layer = 'all') {
+  const far = layer !== 'sharp', near = layer !== 'blur';
+  const f = fracOf(game.camY);
+  const [top, bot] = skyAt(f);
+  if (far) {
+    const g = c.createLinearGradient(0, 0, 0, viewH);
+    g.addColorStop(0, rgb(top)); g.addColorStop(1, rgb(bot));
+    c.fillStyle = g;
+    c.fillRect(-20, -20, WORLD_WIDTH + 40, viewH + 40);
+    gameEl.style.background = rgb(top);
+  }
+  const W = WORLD_WIDTH;
+
+  // 太陽（昼は白っぽく、夕方は大きく赤く沈む）
+  const sunA = !far ? 0 : 1 - clamp((f - 0.5) / 0.15, 0, 1);
+  if (sunA > 0) {
+    const sp = clamp((f - 0.15) / 0.35, 0, 1);
+    const sx = lerp(W * 0.78, W * 0.7, sp), sy = lerp(viewH * 0.16, viewH * 0.62, sp), sr = lerp(26, 40, sp);
+    const sc = sp < 0.5 ? '#fff6c8' : '#ffb15a';
+    const halo = c.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * 3);
+    halo.addColorStop(0, sp < 0.5 ? 'rgba(255,250,210,.6)' : 'rgba(255,150,80,.55)'); halo.addColorStop(1, 'rgba(255,200,120,0)');
+    c.globalAlpha = sunA;
+    c.fillStyle = halo; c.beginPath(); c.arc(sx, sy, sr * 3, 0, Math.PI * 2); c.fill();
+    c.fillStyle = sc; c.beginPath(); c.arc(sx, sy, sr, 0, Math.PI * 2); c.fill();
+    c.globalAlpha = 1;
+  }
+  // 星（夕暮れから増え、宇宙で満天に）
+  if (near) drawStars(c, clamp((f - 0.5) / 0.3, 0, 1));
+  // 月（夜）
+  const moonA = !far ? 0 : clamp((f - 0.6) / 0.1, 0, 1) * (1 - clamp((f - 0.9) / 0.1, 0, 1));
+  if (moonA > 0) {
+    const mx = W * 0.22, my = viewH * 0.18;
+    c.globalAlpha = moonA;
+    const mh = c.createRadialGradient(mx, my, 10, mx, my, 60);
+    mh.addColorStop(0, 'rgba(255,250,220,.35)'); mh.addColorStop(1, 'rgba(255,250,220,0)');
+    c.fillStyle = mh; c.beginPath(); c.arc(mx, my, 60, 0, Math.PI * 2); c.fill();
+    c.save(); // 三日月：外の円から内の円をくり抜く
+    c.beginPath(); c.arc(mx, my, 20, 0, Math.PI * 2); c.clip();
+    c.fillStyle = '#fff4c4';
+    c.beginPath(); c.rect(mx - 30, my - 30, 60, 60); c.arc(mx + 9, my - 6, 18, 0, Math.PI * 2); c.fill('evenodd');
+    c.restore();
+    c.globalAlpha = 1;
+  }
+  // 宇宙：星雲・惑星・地球・流れ星
+  const spaceA = !far ? 0 : clamp((f - 0.8) / 0.2, 0, 1);
+  if (spaceA > 0) {
+    c.globalAlpha = spaceA * 0.55;
+    for (const [nx, ny, nr, col] of [[0.25, 0.25, 150, '120,60,200'], [0.8, 0.6, 170, '30,140,190'], [0.4, 0.85, 120, '200,60,140']]) {
+      const ng = c.createRadialGradient(W * nx, viewH * ny, 0, W * nx, viewH * ny, nr);
+      ng.addColorStop(0, `rgba(${col},.55)`); ng.addColorStop(1, `rgba(${col},0)`);
+      c.fillStyle = ng; c.fillRect(W * nx - nr, viewH * ny - nr, nr * 2, nr * 2);
+    }
+    c.globalAlpha = spaceA;
+    const span = viewH * 1.6;
+    for (const o of SPACE_OBJS) {
+      const ox = o.x * W;
+      const oy = (((o.y * span + game.camY * 0.04) % span) + span) % span - viewH * 0.3;
+      drawSpaceObj(c, o, ox, oy);
+    }
+    // 流れ星
+    const ph = (game.time % 5) / 5;
+    if (ph < 0.18) {
+      const k = ph / 0.18, x0 = W * 0.9 - k * W * 0.7, y0 = viewH * 0.08 + k * viewH * 0.25;
+      const lg = c.createLinearGradient(x0, y0, x0 + 60, y0 - 22);
+      lg.addColorStop(0, 'rgba(255,255,255,.95)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+      c.strokeStyle = lg; c.lineWidth = 2; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0 + 60, y0 - 22); c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
+  // 雲（昼〜夕方）
+  const cloudA = !far ? 0 : 1 - clamp((f - 0.45) / 0.2, 0, 1);
+  if (cloudA > 0) {
+    c.globalAlpha = cloudA * 0.85;
+    c.fillStyle = f > 0.35 ? '#ffe2cf' : '#ffffff';
+    const span = viewH * 1.4;
+    for (const cl of CLOUDS) {
+      const sy = (((cl.y * span + game.camY * 0.3) % span) + span) % span - viewH * 0.2;
+      const cx = (cl.x + game.time * 6 * cl.s) % (WORLD_WIDTH + 120) - 60;
+      drawCloud(c, cx, sy, cl.s);
+    }
+    c.globalAlpha = 1;
+  }
+
+}
+function drawStars(c, a) {
+  if (a <= 0) return;
+  const span = viewH * 1.5;
+  for (const s of STARS) {
+    const sy = (((s.y * span + game.camY * 0.05) % span) + span) % span - viewH * 0.25;
+    c.globalAlpha = a * (0.55 + 0.45 * Math.sin(game.time * 2 + s.tw));
+    c.fillStyle = s.hue < 0.15 ? '#ffd9a0' : s.hue < 0.3 ? '#a9d4ff' : '#ffffff';
+    c.beginPath(); c.arc(s.x, sy, s.r, 0, Math.PI * 2); c.fill();
+  }
+  c.globalAlpha = 1;
+}
+function drawZoneMsg(c) {
+  if (game.zoneMsgT > 0) {
+    const a = clamp(game.zoneMsgT, 0, 1) * clamp((2.6 - game.zoneMsgT) * 3, 0, 1);
+    c.globalAlpha = a;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = '900 30px system-ui, -apple-system, sans-serif';
+    c.lineWidth = 6; c.strokeStyle = 'rgba(0,0,0,.45)';
+    c.strokeText(game.zoneMsg, WORLD_WIDTH / 2, viewH * 0.3);
+    c.fillStyle = '#fff'; c.fillText(game.zoneMsg, WORLD_WIDTH / 2, viewH * 0.3);
+    c.globalAlpha = 1;
+  }
+}
+
+/* ---------- 宇宙より上の背景（月面 → 木星 → 土星 → 太陽 → 太陽系 → 銀河系 → 闇 → 白 → 赤 → 紫） ---------- */
+// cm = その背景になる高さ、stars = 星の濃さ、base = 画面外の色
+const DEEP_STAGES = [
+  { cm: 1500, key: 'moon',    name: '月面に到着！',       stars: 1,   base: '#03040a' },
+  { cm: 2000, key: 'jupiter', name: '木星に接近！',       stars: 1,   base: '#050308' },
+  { cm: 2500, key: 'saturn',  name: '土星に接近！',       stars: 1,   base: '#040308' },
+  { cm: 3000, key: 'sun',     name: '太陽に接近！',       stars: 0.2, base: '#2a0500' },
+  { cm: 3500, key: 'solar',   name: '太陽系を見下ろす！', stars: 1,   base: '#020208' },
+  { cm: 4000, key: 'galaxy',  name: '銀河系の外へ！',     stars: 0.6, base: '#02010a' },
+  { cm: 4500, key: 'dark',    name: '闇の世界',           stars: 0,   base: '#000000' },
+  { cm: 5000, key: 'white',   name: '白の世界',           stars: 0,   base: '#ffffff' },
+  { cm: 5500, key: 'red',     name: '赤の世界',           stars: 0,   base: '#b0001a' },
+  { cm: 6000, key: 'purple',  name: '紫の世界',           stars: 0,   base: '#4b1680' },
+];
+const DEEP_FADE_CM = 200; // 背景が切り替わるときのフェード幅(cm)
+ZONES.push(...DEEP_STAGES.map(st => ({ at: st.cm / BG_SPACE_CM, name: st.name })));
+const CRATERS = Array.from({ length: 16 }, () => ({ x: Math.random(), d: Math.random(), r: rand(10, 34) }));
+const GRANULES = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), r: rand(4, 12), ph: Math.random() * 6 }));
+const BELT = Array.from({ length: 90 }, () => ({ a: Math.random() * Math.PI * 2, r: rand(104, 114), s: rand(0.6, 1.6) }));
+const GALAXY = Array.from({ length: 1100 }, (_, i) => {
+  const arm = i % 3, t = Math.pow(Math.random(), 0.8);
+  return { arm, t, j: rand(-0.35, 0.35) * (1.2 - t), dr: rand(-10, 10), s: rand(0.8, 2.2), pink: Math.random() < 0.06 };
+});
+const cmOf = (y) => y / JUMP_HEIGHT * CM_PER_JUMP;
+
+function drawBackground(c, layer = 'all') {
+  const far = layer !== 'sharp', near = layer !== 'blur';
+  const cm = cmOf(game.camY);
+  let i = -1;
+  for (let k = 0; k < DEEP_STAGES.length; k++) if (cm >= DEEP_STAGES[k].cm) i = k;
+  if (i < 0) {
+    if (far && gameEl.classList.contains('bright')) gameEl.classList.remove('bright');
+    drawLowerSky(c, layer);
+  } else {
+    const st = DEEP_STAGES[i];
+    const t = clamp((cm - st.cm) / DEEP_FADE_CM, 0, 1);
+    if (far) {
+      if (t < 1) { if (i === 0) drawLowerSky(c, 'blur'); else drawDeepStage(c, DEEP_STAGES[i - 1], 1, cm); }
+      drawDeepStage(c, st, t, cm);
+      gameEl.style.background = t > 0.5 ? st.base : (i === 0 ? '#01010a' : DEEP_STAGES[i - 1].base);
+      const bright = (t > 0.5 ? st.key : (i === 0 ? '' : DEEP_STAGES[i - 1].key)) === 'white';
+      if (gameEl.classList.contains('bright') !== bright) gameEl.classList.toggle('bright', bright); // 白い背景では HUD を黒文字に
+    }
+    if (near) drawStars(c, lerp(i === 0 ? 1 : DEEP_STAGES[i - 1].stars, st.stars, t));
+  }
+  if (near) drawZoneMsg(c);
+}
+function fillGrad(c, top, bot) {
+  const g = c.createLinearGradient(0, 0, 0, viewH);
+  g.addColorStop(0, top); g.addColorStop(1, bot);
+  c.fillStyle = g; c.fillRect(-20, -20, WORLD_WIDTH + 40, viewH + 40);
+}
+function shadeSphere(c, x, y, r, edge) { // 球体の陰影（左上が明るい）
+  const g = c.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.1, x, y, r);
+  g.addColorStop(0, 'rgba(255,255,255,.18)'); g.addColorStop(0.6, 'rgba(0,0,0,0)'); g.addColorStop(1, edge || 'rgba(0,0,0,.7)');
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+}
+function drawDeepStage(c, st, alpha, cm) {
+  if (alpha <= 0) return;
+  const W = WORLD_WIDTH, H = viewH, T = game.time;
+  const dy = clamp(cm - st.cm, -200, 700) * 0.12;   // 登るにつれて少しずつ下へ流れる
+  c.save();
+  c.globalAlpha = alpha;
+  switch (st.key) {
+    case 'moon': {
+      fillGrad(c, '#020308', '#11131c');
+      drawSpaceObj(c, { kind: 'earth', r: 38 }, W * 0.26, H * 0.2 + dy * 0.6);
+      const y0 = H * 0.66 + dy * 1.4, R = 1600;
+      c.save();
+      c.beginPath(); c.arc(W / 2, y0 + R, R, 0, Math.PI * 2); c.clip();
+      const g = c.createLinearGradient(0, y0, 0, H);
+      g.addColorStop(0, '#b4b6bd'); g.addColorStop(1, '#55575f');
+      c.fillStyle = g; c.fillRect(-20, y0 - 10, W + 40, H - y0 + 40);
+      for (const cr of CRATERS) {
+        const cy = y0 + 18 + cr.d * (H - y0 + 40), cx = cr.x * W, k = 0.6 + cr.d * 0.6;
+        c.fillStyle = 'rgba(70,72,80,.55)';
+        c.beginPath(); c.ellipse(cx, cy, cr.r * k, cr.r * k * 0.32, 0, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = 'rgba(225,227,233,.55)'; c.lineWidth = 2;
+        c.beginPath(); c.ellipse(cx, cy + 1, cr.r * k, cr.r * k * 0.32, 0, 0.1, Math.PI - 0.1); c.stroke();
+      }
+      c.restore();
+      c.strokeStyle = 'rgba(200,220,255,.35)'; c.lineWidth = 3;
+      c.beginPath(); c.arc(W / 2, y0 + R, R, Math.PI * 1.4, Math.PI * 1.6); c.stroke();
+      break;
+    }
+    case 'jupiter': {
+      fillGrad(c, '#030206', '#100a07');
+      const cx = W * 0.6, cy = H * 0.6 + dy, R = 300;
+      c.save();
+      c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.clip();
+      c.translate(cx, cy); c.rotate(-0.12);
+      const bands = ['#e9d6b8', '#c99a6b', '#f3e6cf', '#b5774a', '#ead0a8', '#a8683f', '#f0dfc0', '#c28a5c', '#e2c29a'];
+      const bh = (R * 2) / 22;
+      for (let k = 0; k < 22; k++) {
+        c.fillStyle = bands[k % bands.length];
+        const y = -R + k * bh, wob = Math.sin(T * 0.5 + k) * 3;
+        c.beginPath(); c.moveTo(-R, y + wob);
+        for (let x = -R; x <= R; x += 40) c.lineTo(x, y + Math.sin(x * 0.03 + k + T * 0.3) * 3 + wob);
+        c.lineTo(R, y + bh + 4); c.lineTo(-R, y + bh + 4); c.closePath(); c.fill();
+      }
+      c.fillStyle = '#c4553a'; c.beginPath(); c.ellipse(-70, 80, 58, 28, 0, 0, Math.PI * 2); c.fill();   // 大赤斑
+      c.strokeStyle = '#eba585'; c.lineWidth = 5; c.stroke();
+      c.restore();
+      shadeSphere(c, cx, cy, R, 'rgba(0,0,0,.8)');
+      c.fillStyle = '#e8d36a'; c.beginPath(); c.arc(W * 0.14, H * 0.2 + dy * 0.5, 7, 0, Math.PI * 2); c.fill(); // イオ
+      c.fillStyle = '#dcd4c2'; c.beginPath(); c.arc(W * 0.3, H * 0.1 + dy * 0.5, 5, 0, Math.PI * 2); c.fill();  // エウロパ
+      break;
+    }
+    case 'saturn': {
+      fillGrad(c, '#020206', '#0b0814');
+      const cx = W * 0.5, cy = H * 0.5 + dy, R = 120;
+      const rings = [[1.35, '#cdb890', 9, 0.8], [1.55, '#e6d3ae', 16, 0.95], [1.78, '#bfa57c', 12, 0.85], [2.05, '#d9c49c', 18, 0.7], [2.3, '#a8916c', 6, 0.5]];
+      const ringPass = (front) => {
+        for (const [k, col, w, a] of rings) {
+          c.save(); c.globalAlpha = alpha * a; c.translate(cx, cy); c.rotate(-0.32);
+          c.strokeStyle = col; c.lineWidth = w;
+          c.beginPath(); c.ellipse(0, 0, R * k, R * k * 0.26, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2); c.stroke();
+          c.restore();
+        }
+      };
+      ringPass(false);
+      c.save();
+      c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.clip();
+      const sb = ['#efdcb2', '#e0c690', '#f5e7c6', '#d4b47c', '#ead7ad'];
+      for (let k = 0; k < 12; k++) { c.fillStyle = sb[k % sb.length]; c.fillRect(cx - R, cy - R + k * (R / 6), R * 2, R / 6 + 1); }
+      c.restore();
+      shadeSphere(c, cx, cy, R);
+      ringPass(true);
+      c.fillStyle = '#e0b060'; c.beginPath(); c.arc(W * 0.85, H * 0.18 + dy * 0.5, 6, 0, Math.PI * 2); c.fill(); // タイタン
+      break;
+    }
+    case 'sun': {
+      fillGrad(c, '#1a0300', '#ff6a10');
+      const R = 760, cx = W / 2, cy = H * 0.58 + R + dy * 0.6;
+      const glow = c.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.35);
+      glow.addColorStop(0, 'rgba(255,190,60,.9)'); glow.addColorStop(1, 'rgba(255,120,0,0)');
+      c.fillStyle = glow; c.beginPath(); c.arc(cx, cy, R * 1.35, 0, Math.PI * 2); c.fill();
+      const g = c.createRadialGradient(cx, cy, R * 0.75, cx, cy, R);
+      g.addColorStop(0, '#fff7c8'); g.addColorStop(0.9, '#ffc21a'); g.addColorStop(1, '#ff7a00');
+      c.fillStyle = g; c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.fill();
+      c.save(); c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.clip();
+      const top = cy - R;
+      for (const gr of GRANULES) {
+        c.globalAlpha = alpha * (0.25 + 0.2 * Math.sin(T * 2 + gr.ph));
+        c.fillStyle = gr.ph > 3 ? '#fff3a0' : '#ff8c00';
+        c.beginPath(); c.arc(gr.x * W, top + 10 + gr.y * (H - top), gr.r, 0, Math.PI * 2); c.fill();
+      }
+      c.globalAlpha = alpha * 0.7; c.fillStyle = '#7a2a00';
+      c.beginPath(); c.ellipse(W * 0.3, top + 70, 16, 7, 0, 0, Math.PI * 2); c.fill();  // 黒点
+      c.restore();
+      // プロミネンス（炎の弧）
+      c.globalAlpha = alpha * 0.8; c.strokeStyle = '#ff4a1a'; c.lineCap = 'round';
+      for (const [px, h, w] of [[0.2, 70, 60], [0.62, 110, 80], [0.88, 60, 40]]) {
+        const x0 = W * px, yb = cy - Math.sqrt(Math.max(0, R * R - (x0 - cx) ** 2)) + 4, hh = h + Math.sin(T * 1.5 + px * 9) * 12;
+        c.lineWidth = 7; c.beginPath(); c.moveTo(x0 - w / 2, yb); c.bezierCurveTo(x0 - w / 2, yb - hh, x0 + w / 2, yb - hh, x0 + w / 2, yb); c.stroke();
+      }
+      break;
+    }
+    case 'solar': {
+      fillGrad(c, '#010106', '#06061a');
+      const cx = W / 2, cy = H * 0.42 + dy, tilt = -0.18, flat = 0.36;
+      const sg = c.createRadialGradient(cx, cy, 2, cx, cy, 70);
+      sg.addColorStop(0, 'rgba(255,240,180,1)'); sg.addColorStop(0.25, 'rgba(255,190,60,.8)'); sg.addColorStop(1, 'rgba(255,140,0,0)');
+      c.fillStyle = sg; c.beginPath(); c.arc(cx, cy, 70, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#fff3b0'; c.beginPath(); c.arc(cx, cy, 14, 0, Math.PI * 2); c.fill();
+      const P = [[34, 2.5, '#b0a090', 0.24], [50, 4, '#e8c070', 0.6], [68, 4.5, '#4a90e2', 1], [86, 3.5, '#d0603a', 1.9],
+                 [138, 10, '#d9b58a', 11.9], [168, 8.5, '#e8d3a0', 29], [196, 6.5, '#9fe0f0', 84], [222, 6.5, '#4f6fe0', 165]];
+      const pos = (a, ang) => {
+        const x = a * Math.cos(ang), y = a * flat * Math.sin(ang);
+        return [cx + x * Math.cos(tilt) - y * Math.sin(tilt), cy + x * Math.sin(tilt) + y * Math.cos(tilt)];
+      };
+      c.strokeStyle = 'rgba(255,255,255,.16)'; c.lineWidth = 1;
+      for (const [a] of P) { c.beginPath(); c.ellipse(cx, cy, a, a * flat, tilt, 0, Math.PI * 2); c.stroke(); }
+      c.fillStyle = 'rgba(200,190,170,.7)';
+      for (const b of BELT) { const [x, y] = pos(b.r, b.a + T * 0.05); c.fillRect(x, y, b.s, b.s); }
+      P.forEach(([a, r, col, per], k) => {
+        const [x, y] = pos(a, k * 1.7 + T * 0.9 / Math.sqrt(per));
+        c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+        if (k === 5) { c.strokeStyle = 'rgba(240,220,170,.8)'; c.lineWidth = 2; c.beginPath(); c.ellipse(x, y, r * 2, r * 0.6, -0.3, 0, Math.PI * 2); c.stroke(); }
+        if (k === 2) { c.fillStyle = '#ccc'; c.beginPath(); c.arc(x + 7, y - 2, 1.5, 0, Math.PI * 2); c.fill(); }
+      });
+      break;
+    }
+    case 'galaxy': {
+      fillGrad(c, '#010008', '#0a0420');
+      const cx = W / 2, cy = H * 0.45 + dy, rot = T * 0.04, flat = 0.55, tilt = -0.35;
+      const halo = c.createRadialGradient(cx, cy, 5, cx, cy, 230);
+      halo.addColorStop(0, 'rgba(160,140,255,.35)'); halo.addColorStop(1, 'rgba(60,40,140,0)');
+      c.fillStyle = halo; c.beginPath(); c.arc(cx, cy, 230, 0, Math.PI * 2); c.fill();
+      for (const p of GALAXY) {
+        const ang = p.arm * Math.PI * 2 / 3 + p.t * Math.PI * 3.4 + p.j + rot;
+        const rr = p.t * 200 + p.dr;
+        const x = rr * Math.cos(ang), y = rr * Math.sin(ang) * flat;
+        const px = cx + x * Math.cos(tilt) - y * Math.sin(tilt), py = cy + x * Math.sin(tilt) + y * Math.cos(tilt);
+        c.fillStyle = p.pink ? '#ff8ac8' : p.t < 0.25 ? '#fff0c8' : p.t < 0.6 ? '#d8e2ff' : '#8fb0ff';
+        c.globalAlpha = alpha * (0.5 + 0.5 * (1 - p.t));
+        c.fillRect(px, py, p.s, p.s);
+      }
+      c.globalAlpha = alpha;
+      const core = c.createRadialGradient(cx, cy, 2, cx, cy, 60);
+      core.addColorStop(0, 'rgba(255,250,225,1)'); core.addColorStop(0.4, 'rgba(255,220,160,.5)'); core.addColorStop(1, 'rgba(255,200,120,0)');
+      c.fillStyle = core; c.beginPath(); c.ellipse(cx, cy, 60, 40, tilt, 0, Math.PI * 2); c.fill();
+      break;
+    }
+    case 'dark':   fillGrad(c, '#000000', '#000000'); break;
+    case 'white':  fillGrad(c, '#ffffff', '#eeeef4'); break;
+    case 'red':    fillGrad(c, '#6e0010', '#e3102c'); break;
+    case 'purple': fillGrad(c, '#22063e', '#7a2ac0'); break;
+  }
+  c.restore();
+}
+function drawSpaceObj(c, o, x, y) {
+  if (o.kind === 'earth') {
+    const eg = c.createRadialGradient(x - 15, y - 15, 5, x, y, o.r);
+    eg.addColorStop(0, '#6fc3ff'); eg.addColorStop(0.7, '#1e6fd0'); eg.addColorStop(1, '#0b3170');
+    c.fillStyle = eg; c.beginPath(); c.arc(x, y, o.r, 0, Math.PI * 2); c.fill();
+    c.save(); c.beginPath(); c.arc(x, y, o.r, 0, Math.PI * 2); c.clip();
+    c.fillStyle = '#4caf50';
+    c.beginPath(); c.ellipse(x - 14, y - 8, 16, 11, 0.5, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(x + 18, y + 14, 12, 18, -0.4, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.7)';
+    c.beginPath(); c.ellipse(x + 4, y - 22, 20, 4, 0.1, 0, Math.PI * 2); c.ellipse(x - 10, y + 24, 16, 3.5, -0.1, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(0,0,20,.35)'; c.beginPath(); c.arc(x + 18, y + 12, o.r, 0, Math.PI * 2); c.fill(); // 影
+    c.restore();
+    c.strokeStyle = 'rgba(140,200,255,.6)'; c.lineWidth = 3;
+    c.beginPath(); c.arc(x, y, o.r + 1.5, 0, Math.PI * 2); c.stroke(); // 大気
+    return;
+  }
+  if (o.kind === 'ringed') {
+    c.strokeStyle = o.ring; c.lineWidth = 5;
+    c.beginPath(); c.ellipse(x, y, o.r * 1.7, o.r * 0.4, -0.35, Math.PI, Math.PI * 2); c.stroke();
+  }
+  const pg = c.createRadialGradient(x - o.r * 0.4, y - o.r * 0.4, o.r * 0.1, x, y, o.r);
+  pg.addColorStop(0, o.c1); pg.addColorStop(1, o.c2);
+  c.fillStyle = pg; c.beginPath(); c.arc(x, y, o.r, 0, Math.PI * 2); c.fill();
+  if (o.kind === 'ringed') {
+    c.strokeStyle = 'rgba(0,0,0,.12)'; c.lineWidth = 3;
+    c.beginPath(); c.ellipse(x, y - 6, o.r * 0.95, 4, 0, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = o.ring; c.lineWidth = 5;
+    c.beginPath(); c.ellipse(x, y, o.r * 1.7, o.r * 0.4, -0.35, 0, Math.PI); c.stroke();
+  }
+}
+function drawCloud(c, x, y, s) {
+  c.beginPath();
+  c.arc(x, y, 18 * s, 0, Math.PI * 2);
+  c.arc(x + 20 * s, y - 8 * s, 22 * s, 0, Math.PI * 2);
+  c.arc(x + 44 * s, y, 16 * s, 0, Math.PI * 2);
+  c.rect(x, y, 44 * s, 16 * s);
+  c.fill();
+}
+const toScreenY = (y) => viewH - (y - game.camY);
+
+function drawBranchShape(w, color, dark, leaves, jagLeft, jagRight) {
+  // 原点 = 上面の中央。y下向き
+  const t = BAR_THICKNESS, hw = w / 2;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  if (jagLeft) { ctx.moveTo(-hw, 0); ctx.lineTo(-hw + 4, t * 0.3); ctx.lineTo(-hw - 2, t * 0.6); ctx.lineTo(-hw + 3, t); }
+  else { ctx.moveTo(-hw + t / 2, 0); ctx.arc(-hw + t / 2, t / 2, t / 2, -Math.PI / 2, Math.PI / 2, true); }
+  if (jagRight) { ctx.lineTo(hw - 3, t); ctx.lineTo(hw + 2, t * 0.6); ctx.lineTo(hw - 4, t * 0.3); ctx.lineTo(hw, 0); }
+  else { ctx.lineTo(hw - t / 2, t); ctx.arc(hw - t / 2, t / 2, t / 2, Math.PI / 2, -Math.PI / 2, true); }
+  ctx.closePath();
+  ctx.fill();
+  // 木目
+  ctx.strokeStyle = dark; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-hw * 0.7, t * 0.55); ctx.lineTo(-hw * 0.2, t * 0.55);
+  ctx.moveTo(hw * 0.05, t * 0.4); ctx.lineTo(hw * 0.6, t * 0.4);
+  ctx.stroke();
+  // 葉っぱ
+  for (const l of leaves) {
+    const lx = l.t * w;
+    if (lx < -hw + 6 || lx > hw - 6) continue;
+    ctx.save();
+    ctx.translate(lx, l.up ? 0 : t);
+    ctx.rotate((l.up ? -0.6 : 0.6) + l.rot);
+    ctx.fillStyle = '#4caf50';
+    ctx.beginPath(); ctx.ellipse(0, l.up ? -7 * l.s : 7 * l.s, 4 * l.s, 8 * l.s, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#2e7d32'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, l.up ? -13 * l.s : 13 * l.s); ctx.stroke();
+    ctx.restore();
+  }
+}
+function mixHex(c1, c2, t) {
+  const a = [1, 3, 5].map(i => parseInt(c1.substr(i, 2), 16));
+  const b = [1, 3, 5].map(i => parseInt(c2.substr(i, 2), 16));
+  return rgb(a.map((v, i) => lerp(v, b[i], t)));
+}
+function drawBars() {
+  const bt = currentBreakTime();
+  for (const b of game.bars) {
+    const sy = toScreenY(b.y);
+    if (b.ground) {
+      if (sy > viewH + 20) continue;
+      ctx.fillStyle = '#6b4a2b'; ctx.fillRect(-10, sy + 10, WORLD_WIDTH + 20, viewH);
+      ctx.fillStyle = '#5cbf4a'; ctx.fillRect(-10, sy, WORLD_WIDTH + 20, 14);
+      ctx.fillStyle = '#4aa83a';
+      for (let x = 0; x < WORLD_WIDTH; x += 14) { ctx.beginPath(); ctx.moveTo(x, sy + 1); ctx.lineTo(x + 5, sy - 7); ctx.lineTo(x + 9, sy + 1); ctx.fill(); }
+      continue;
+    }
+    if (b.state === 'ok') {
+      if (sy < -40 || sy > viewH + 40) continue;
+      // 警告：時間経過で 茶 → 赤 に変色し、だんだん激しく揺れる
+      const k = clamp((b.standT / bt - (1 - BAR_WARN_RATIO)) / BAR_WARN_RATIO, 0, 1);
+      const shakeX = k > 0 ? Math.sin(game.time * 55 + b.seed) * 2.8 * k : 0;
+      const shakeY = k > 0 ? Math.cos(game.time * 47 + b.seed) * 1.2 * k : 0;
+      ctx.save();
+      ctx.translate(b.x + shakeX, sy + shakeY);
+      drawBranchShape(b.w, mixHex('#9a6534', '#e0452e', k), mixHex('#6d4522', '#8e1e12', k), b.leaves, false, false);
+      if (k > 0.3) { // ひび
+        ctx.strokeStyle = 'rgba(40,10,0,' + (k * 0.9) + ')'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(3, 4); ctx.lineTo(-2, 7); ctx.lineTo(2, BAR_THICKNESS); ctx.stroke();
+      }
+      ctx.restore();
+    } else {
+      // 折れたバー：真ん中から割れて回転しながら落ちる
+      const alpha = clamp(1 - (b.breakT - 1.2) / 1, 0, 1);
+      ctx.globalAlpha = alpha;
+      for (const p of b.pieces) {
+        const py = toScreenY(p.y);
+        if (py > viewH + 60) continue;
+        ctx.save();
+        ctx.translate(p.x, py);
+        ctx.rotate(p.rot * 0.25);
+        drawBranchShape(p.w, '#7d5230', '#4f3218', [], p.side === 1, p.side === -1);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+/* ---------- アイテムアイコン（ゲーム中とタイトル画面の説明で共通） ---------- */
+function shadeHex(hex, amt) { // amt > 0 で白に、< 0 で黒に近づける
+  const c = [1, 3, 5].map(i => parseInt(hex.substr(i, 2), 16));
+  const to = amt > 0 ? 255 : 0, a = Math.abs(amt);
+  return rgb(c.map(v => lerp(v, to, a)));
+}
+function roundRectPath(c, x, y, w, h, r) {
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+function itemShapePath(c, square, r) {
+  c.beginPath();
+  if (square) roundRectPath(c, -r, -r, r * 2, r * 2, r * 0.28);
+  else c.arc(0, 0, r, 0, Math.PI * 2);
+}
+function sparkle(c, x, y, r) { // 4方向のきらめき
+  c.beginPath();
+  c.moveTo(x, y - r); c.quadraticCurveTo(x, y, x + r, y); c.quadraticCurveTo(x, y, x, y + r);
+  c.quadraticCurveTo(x, y, x - r, y); c.quadraticCurveTo(x, y, x, y - r); c.fill();
+}
+// 原点中心・半径 R に描く。t = ITEM_TYPES の要素、time = アニメーション用の時間
+function drawItemIcon(c, t, R, time) {
+  const square = t.group === 'bar';
+  const base = t.color, light = shadeHex(base, 0.5), dark = shadeHex(base, -0.45);
+  c.save();
+  c.scale(R / 16, R / 16);
+  // 白いふち＋濃い外線
+  itemShapePath(c, square, 17.6); c.fillStyle = dark; c.fill();
+  itemShapePath(c, square, 16.4); c.fillStyle = '#fff'; c.fill();
+  // 本体（グラデーション）
+  const g = c.createLinearGradient(-8, -15, 8, 15);
+  g.addColorStop(0, light); g.addColorStop(0.45, base); g.addColorStop(1, dark);
+  itemShapePath(c, square, 14.6); c.fillStyle = g; c.fill();
+  c.save();
+  itemShapePath(c, square, 14.6); c.clip();
+  // 内側の放射状の光
+  const rg = c.createRadialGradient(0, -4, 1, 0, -4, 14);
+  rg.addColorStop(0, 'rgba(255,255,255,.45)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = rg; c.fillRect(-16, -16, 32, 32);
+
+  if (!square) {
+    // ── グラビティ：環のある惑星が浮かぶ ──
+    const py = -4 + Math.sin(time * 2.2) * 0.8;   // ふわふわ上下
+    const tilt = -0.38;
+    c.lineWidth = 1.7; c.strokeStyle = 'rgba(255,255,255,.95)';
+    c.beginPath(); c.ellipse(0, py, 11.5, 3.6, tilt, Math.PI, Math.PI * 2); c.stroke(); // 環（奥）
+    const pg = c.createRadialGradient(-2, py - 2.5, 0.5, 0, py, 6.2);
+    pg.addColorStop(0, '#ffffff'); pg.addColorStop(0.55, light); pg.addColorStop(1, shadeHex(base, -0.15));
+    c.fillStyle = pg; c.beginPath(); c.arc(0, py, 6, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(0,0,0,.12)';
+    c.beginPath(); c.arc(2.2, py + 1.5, 1.3, 0, Math.PI * 2); c.arc(-1.5, py + 2.8, 0.8, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(0, py, 11.5, 3.6, tilt, 0, Math.PI); c.stroke();            // 環（手前）
+    // 上向きの矢印（重力が弱い＝浮く）
+    c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1.4; c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const ax of [-9.5, 9.5]) {
+      const ay = 1 + ((time * 6 + (ax > 0 ? 2 : 0)) % 4) * -0.5;
+      c.beginPath(); c.moveTo(ax - 2, ay); c.lineTo(ax, ay - 2.2); c.lineTo(ax + 2, ay); c.stroke();
+    }
+    c.fillStyle = '#fff';
+    const tw = 0.6 + 0.4 * Math.sin(time * 5);
+    sparkle(c, -8, -11, 2.2 * tw); sparkle(c, 9, -10, 1.5 * (1.4 - tw));
+  } else {
+    // ── 枝強化：つやのある大きな葉っぱ ──
+    c.save();
+    c.translate(0, -3.5 + Math.sin(time * 2.4) * 0.5);
+    c.rotate(-0.55 + Math.sin(time * 1.8) * 0.06);   // そよそよ揺れる
+    const leaf = () => {
+      c.beginPath();
+      c.moveTo(0, 9);                                   // 付け根
+      c.bezierCurveTo(-9.5, 4, -9, -6, 0, -12.5);       // 左の縁
+      c.bezierCurveTo(9, -6, 9.5, 4, 0, 9);             // 右の縁
+      c.closePath();
+    };
+    // 影
+    c.save(); c.translate(1.2, 1.4); leaf(); c.fillStyle = 'rgba(0,0,0,.25)'; c.fill(); c.restore();
+    // 葉の本体
+    leaf();
+    const lg = c.createLinearGradient(-8, -12, 8, 9);
+    lg.addColorStop(0, '#b6f27a'); lg.addColorStop(0.5, '#4cbb4a'); lg.addColorStop(1, '#1f7a32');
+    c.fillStyle = lg; c.fill();
+    c.lineWidth = 1.1; c.strokeStyle = '#ffffff'; c.stroke();
+    // 葉脈
+    c.strokeStyle = 'rgba(230,255,200,.9)'; c.lineCap = 'round';
+    c.lineWidth = 1.1;
+    c.beginPath(); c.moveTo(0, 8); c.quadraticCurveTo(0.6, -2, 0, -10.5); c.stroke();
+    c.lineWidth = 0.75;
+    c.beginPath();
+    for (const [y0, dy] of [[4, 3.2], [-0.5, 3.4], [-5, 3]]) {
+      c.moveTo(0.3, y0); c.quadraticCurveTo(3, y0 - 1.2, 5.2, y0 - dy);
+      c.moveTo(0.1, y0); c.quadraticCurveTo(-2.8, y0 - 1.2, -5, y0 - dy);
+    }
+    c.stroke();
+    // 茎
+    c.strokeStyle = '#6b4a1f'; c.lineWidth = 1.6;
+    c.beginPath(); c.moveTo(0, 8.5); c.quadraticCurveTo(-0.6, 11, -2, 12.5); c.stroke();
+    // 葉のつや
+    c.fillStyle = 'rgba(255,255,255,.45)';
+    c.beginPath(); c.ellipse(-3.2, -4, 1.3, 3.6, 0.35, 0, Math.PI * 2); c.fill();
+    c.restore();
+    // きらめき
+    c.fillStyle = 'rgba(255,255,255,.95)';
+    const tw = 0.5 + 0.5 * Math.sin(time * 4);
+    sparkle(c, 10, -11, 2.4 * tw + 0.6);
+    sparkle(c, -10.5, 1, 1.6 * (1 - tw) + 0.4);
+  }
+  // 上部のツヤ
+  c.fillStyle = 'rgba(255,255,255,.22)';
+  c.beginPath(); c.ellipse(-3, -12, 12, 5, -0.2, 0, Math.PI * 2); c.fill();
+  c.restore(); // clip 解除
+
+  // 効果値のラベル（下部のピル）
+  c.font = '800 7.6px system-ui, -apple-system, sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  const w = c.measureText(t.label).width + 6;
+  c.beginPath(); roundRectPath(c, -w / 2, 6.6, w, 8.6, 4.3);
+  c.fillStyle = 'rgba(0,0,0,.55)'; c.fill();
+  c.lineWidth = 0.8; c.strokeStyle = 'rgba(255,255,255,.7)'; c.stroke();
+  c.fillStyle = '#fff'; c.fillText(t.label, 0, 11.1);
+  c.restore();
+}
+function drawItems() {
+  for (const it of game.items) {
+    const sy = toScreenY(it.y) + Math.sin(game.time * 3 + it.phase) * 5;
+    if (sy < -30 || sy > viewH + 30) continue;
+    const t = it.type;
+    const square = t.group === 'bar';
+    const pulse = 1 + Math.sin(game.time * 5 + it.phase) * 0.1;
+    ctx.save();
+    ctx.translate(it.x, sy);
+    // 後光
+    const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, 27 * pulse);
+    glow.addColorStop(0, t.color + 'aa'); glow.addColorStop(1, t.color + '00');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(0, 0, 27 * pulse, 0, Math.PI * 2); ctx.fill();
+    if (square) ctx.rotate(Math.sin(game.time * 2 + it.phase) * 0.08);
+    drawItemIcon(ctx, t, 19, game.time + it.phase);
+    ctx.restore();
+  }
+}
+function drawStar(x, y, r, rot) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = rot + i * Math.PI / 5 - Math.PI / 2;
+    const rr = i % 2 ? r * 0.45 : r;
+    ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+}
+function drawFrog(sx, sy) {
+  const e = frog.legExt;
+  const ext = clamp(e, 0, 1);
+  const crouch = clamp(-e, 0, 1);
+  const dead = frog.state === 'dead';
+  const bodyOff = 16 + 26 * ext - 8 * crouch;   // 足元から体の下端までの高さ
+  const sq = frog.squash;
+  const rx = 21 * (1 + sq * 0.15 + crouch * 0.12);
+  const ry = 17 * (1 - sq * 0.15 - crouch * 0.1 + ext * 0.04);
+  const by = sy - bodyOff - ry + 4;            // 体の中心
+
+  // 後ろ足（太もも → すね → 足先）
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const s of [-1, 1]) {
+    const hipX = sx + s * 11, hipY = by + ry * 0.55;
+    const footX = sx + s * lerp(17, 7, ext), footY = sy - 2;
+    const midX = (hipX + footX) / 2, midY = (hipY + footY) / 2;
+    const kneeFoldX = sx + s * (27 + crouch * 6), kneeFoldY = midY - 3;
+    const kneeX = lerp(kneeFoldX, midX + s * 2, ext), kneeY = lerp(kneeFoldY, midY, ext);
+    ctx.strokeStyle = '#2f8a3a'; ctx.lineWidth = 9;
+    ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
+    ctx.strokeStyle = '#46b04f'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(kneeX, kneeY); ctx.lineTo(footX, footY); ctx.stroke();
+    // 水かき
+    ctx.fillStyle = '#2f8a3a';
+    ctx.beginPath(); ctx.ellipse(footX + s * 5, footY + 1, 8, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // 前足の腕（体の後ろに描き、肩は体で隠す）
+  ctx.strokeStyle = '#3fa548'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(sx + s * 10, by + 4); ctx.lineTo(sx + s * 13, by + ry + 2 - ext * 3); ctx.stroke();
+  }
+  // 体
+  ctx.fillStyle = '#5cc85c';
+  ctx.beginPath(); ctx.ellipse(sx, by, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#2f8a3a'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#d4f5b0';
+  ctx.beginPath(); ctx.ellipse(sx, by + ry * 0.3, rx * 0.6, ry * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+  // 前足の手（体の下からのぞく、指つきの水かき）
+  for (const s of [-1, 1]) {
+    const hx = sx + s * 13, hy = by + ry + 2 - ext * 3;
+    ctx.fillStyle = '#3fa548';
+    ctx.beginPath(); ctx.ellipse(hx, hy, 5.5, 3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#5cc85c';
+    for (const fx of [-3.5, 0, 3.5]) { ctx.beginPath(); ctx.arc(hx + fx, hy + 2.2, 1.7, 0, Math.PI * 2); ctx.fill(); }
+  }
+  // 目
+  const look = clamp(frog.vx / MOVE_SPEED, -1, 1) * 2.5;
+  const lookY = frog.state === 'air' ? clamp(-frog.vy / 600, -1, 1) * 2 : 0;
+  for (const s of [-1, 1]) {
+    const ex = sx + s * 10, ey = by - ry + 1;
+    ctx.fillStyle = '#5cc85c';
+    ctx.beginPath(); ctx.arc(ex, ey, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#2f8a3a'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(ex, ey - 1, 7.5, 0, Math.PI * 2); ctx.fill();
+    if (dead) {
+      // 目を回す（ぐるぐる）
+      ctx.strokeStyle = '#222'; ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      const rot = game.time * 8 * s;
+      for (let a = 0; a < Math.PI * 5; a += 0.3) {
+        const r = a * 1.1 / Math.PI * 1.2;
+        ctx.lineTo(ex + Math.cos(a + rot) * r, ey - 1 + Math.sin(a + rot) * r);
+      }
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#1b1b1b';
+      ctx.beginPath(); ctx.arc(ex + look, ey - 1 + lookY, 3.8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(ex + look + 1.3, ey - 2.5 + lookY, 1.3, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // ほっぺ・口
+  ctx.fillStyle = 'rgba(255,120,140,.55)';
+  ctx.beginPath(); ctx.ellipse(sx - 14, by + 2, 4, 2.5, 0, 0, Math.PI * 2); ctx.ellipse(sx + 14, by + 2, 4, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#1f5f26'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (dead) { ctx.moveTo(sx - 7, by + 2); ctx.quadraticCurveTo(sx - 3.5, by - 1, sx, by + 2); ctx.quadraticCurveTo(sx + 3.5, by + 5, sx + 7, by + 2); }
+  else if (frog.state === 'air' && frog.jumping) { ctx.ellipse(sx, by + 2, 3, 2.5, 0, 0, Math.PI * 2); }
+  else ctx.arc(sx, by - 1, 6, 0.2 * Math.PI, 0.8 * Math.PI);
+  ctx.stroke();
+  // 死亡：頭の上をまわる星
+  if (dead) {
+    ctx.fillStyle = '#ffe066';
+    for (let i = 0; i < 3; i++) {
+      const a = game.time * 4 + i * Math.PI * 2 / 3;
+      drawStar(sx + Math.cos(a) * 24, by - ry - 14 + Math.sin(a) * 6, 5, game.time * 3);
+    }
+  }
+}
+function drawParticles() {
+  for (const p of game.particles) {
+    ctx.globalAlpha = clamp(p.life / p.max, 0, 1);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size / 2, toScreenY(p.y) - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// 遠景を縮小したキャンバスに描き、ぼかして拡大して貼る（縮小で処理を軽くし、拡大の補間でもぼける）
+const bgCv = document.createElement('canvas');
+const bgCtx = bgCv.getContext('2d');
+const CAN_FILTER = typeof ctx.filter === 'string';
+function drawBlurredBackdrop(ox, oy) {
+  const down = 4;                                    // 縮小率
+  const w = Math.max(1, Math.ceil(cv.width / down)), h = Math.max(1, Math.ceil(cv.height / down));
+  if (bgCv.width !== w || bgCv.height !== h) { bgCv.width = w; bgCv.height = h; }
+  const k = scale * dpr / down;
+  bgCtx.setTransform(k, 0, 0, k, 0, 0);
+  drawBackground(bgCtx, 'blur');
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, ox * dpr, oy * dpr);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  if (CAN_FILTER) ctx.filter = `blur(${BG_BLUR * scale * dpr * 0.5}px)`;
+  const m = BG_BLUR * scale * dpr * 1.5;             // 端がぼけて透けないよう少し大きめに貼る
+  ctx.drawImage(bgCv, -m, -m, cv.width + m * 2, cv.height + m * 2);
+  ctx.restore();
+}
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const s = scale * dpr;
+  let ox = 0, oy = 0;
+  if (game.shake > 0) { const k = game.shake * 16; ox = rand(-k, k); oy = rand(-k, k); }
+  ctx.setTransform(s, 0, 0, s, ox * dpr, oy * dpr);
+
+  if (BG_BLUR > 0) {
+    drawBlurredBackdrop(ox, oy);
+    drawBackground(ctx, 'sharp');
+  } else drawBackground(ctx);
+  drawRankLines();
+  drawBars();
+  drawItems();
+  drawParticles();
+  // カエル（左右がつながっているので、端では反対側にも描く）
+  const sy = toScreenY(frog.y);
+  drawFrog(frog.x, sy);
+  if (frog.x < 45) drawFrog(frog.x + WORLD_WIDTH, sy);
+  if (frog.x > WORLD_WIDTH - 45) drawFrog(frog.x - WORLD_WIDTH, sy);
+  drawPopTexts();
+  drawRankMessage();
+}
+function drawPopTexts() {
+  for (const p of game.popTexts) {
+    const sy = toScreenY(p.y) - 20 - p.t * 40;
+    ctx.globalAlpha = clamp(1.6 - p.t * 1.5, 0, 1);
+    ctx.font = '900 16px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.strokeText(p.text, p.x, sy);
+    ctx.fillStyle = '#fff'; ctx.fillText(p.text, p.x, sy);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawRankLines() {
+  for (const l of game.rankLines) {
+    const sy = toScreenY(l.y);
+    if (sy < -20 || sy > viewH + 20) continue;
+    const col = l.passed ? 'rgba(255,255,255,.45)' : l.rank <= 3 ? '#ffd23f' : '#ff9f5a';
+    ctx.save();
+    ctx.strokeStyle = col; ctx.lineWidth = l.passed ? 1.5 : 2.5;
+    ctx.setLineDash([10, 7]); ctx.lineDashOffset = -game.time * 20;
+    ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(WORLD_WIDTH, sy); ctx.stroke();
+    ctx.setLineDash([]);
+    // ラベル：［順位バッジ］名前　記録
+    ctx.globalAlpha = l.passed ? 0.6 : 1;
+    let name = l.name;
+    ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+    while (ctx.measureText(name).width > 150 && name.length > 1) name = name.slice(0, -1);
+    if (name !== l.name) name += '…';
+    const rankTxt = `${l.rank}位`, scoreTxt = `${l.score}cm`;
+    ctx.font = '900 12px system-ui, -apple-system, sans-serif';
+    const rw = ctx.measureText(rankTxt).width + 12;
+    ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+    const nw = ctx.measureText(name).width;
+    ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+    const sw = ctx.measureText(scoreTxt).width;
+    const w = 4 + rw + 6 + nw + 8 + sw + 10, h = 22;
+    const ly = sy < 90 ? sy + 15 : sy - 15; // 画面上端付近では HUD と重ならないよう線の下に出す
+    let x = WORLD_WIDTH - w - 4;
+    ctx.fillStyle = 'rgba(0,0,0,.62)';
+    ctx.beginPath(); roundRectPath(ctx, x, ly - h / 2, w, h, h / 2); ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke();
+    // 順位バッジ
+    x += 4;
+    ctx.fillStyle = l.passed ? 'rgba(255,255,255,.5)' : col;
+    ctx.beginPath(); roundRectPath(ctx, x, ly - 8, rw, 16, 8); ctx.fill();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#2a1a00'; ctx.font = '900 12px system-ui, -apple-system, sans-serif';
+    ctx.fillText(rankTxt, x + 6, ly + 0.5);
+    x += rw + 6;
+    ctx.fillStyle = '#fff'; ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+    ctx.fillText(name, x, ly + 0.5);
+    x += nw + 8;
+    ctx.fillStyle = l.passed ? '#ddd' : col; ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+    ctx.fillText(scoreTxt, x, ly + 0.5);
+    ctx.restore();
+  }
+}
+function drawRankMessage() {
+  if (game.rankMsgT <= 0) return;
+  const a = clamp(game.rankMsgT, 0, 1) * clamp((2.8 - game.rankMsgT) * 4, 0, 1);
+  const y = viewH * 0.4, pop = 1 + Math.max(0, 0.25 - (2.8 - game.rankMsgT)) * 1.2;
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.translate(WORLD_WIDTH / 2, y); ctx.scale(pop, pop);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '900 19px system-ui, -apple-system, sans-serif';
+  const w1 = ctx.measureText(game.rankMsg).width;
+  ctx.font = '800 14px system-ui, -apple-system, sans-serif';
+  const w2 = ctx.measureText(game.rankMsgSub || '').width;
+  const w = Math.min(WORLD_WIDTH - 16, Math.max(w1, w2) + 34);
+  ctx.fillStyle = 'rgba(0,0,0,.65)';
+  ctx.beginPath(); roundRectPath(ctx, -w / 2, -30, w, 60, 22); ctx.fill();
+  ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = '#ffe066'; ctx.font = '900 19px system-ui, -apple-system, sans-serif';
+  ctx.fillText(game.rankMsg, 0, -9, w - 20);
+  ctx.fillStyle = '#fff'; ctx.font = '800 14px system-ui, -apple-system, sans-serif';
+  ctx.fillText(game.rankMsgSub || '', 0, 15, w - 20);
+  ctx.restore();
+}
+
+/* ---------------- ループ ---------------- */
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); // タブ復帰時などの巨大 dt を抑制
+  last = now;
+  update(dt);
+  render();
+  if (game.state === 'title') drawLegendIcons(game.time);
+  drawStockIcons();
+  requestAnimationFrame(loop);
+}
+
+/* ---------------- グラビティのストック ---------------- */
+function renderStock(added) {
+  const slots = $('stockSlots');
+  slots.textContent = '';
+  game.gravStock.forEach((t, i) => {
+    const b = document.createElement('button');
+    b.className = 'stockbtn' + (added && i === game.gravStock.length - 1 ? ' new' : '');
+    b.setAttribute('aria-label', `${t.name} を使う`);
+    const c = document.createElement('canvas'); c.dataset.idx = i;
+    const k = document.createElement('span'); k.className = 'key'; k.textContent = i === 0 ? 'Shift' : i + 1;
+    b.append(c, k);
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); useStock(i); });
+    slots.append(b);
+  });
+  $('stock').classList.toggle('hidden', !(game.state === 'playing' && game.gravStock.length));
+  drawStockIcons();
+}
+function drawStockIcons() {
+  if ($('stock').classList.contains('hidden')) return;
+  const ratio = Math.min(window.devicePixelRatio || 1, 3), size = 58;
+  for (const c of $('stockSlots').querySelectorAll('canvas')) {
+    const t = game.gravStock[+c.dataset.idx];
+    if (!t) continue;
+    if (c.width !== size * ratio) { c.width = size * ratio; c.height = size * ratio; }
+    const x = c.getContext('2d');
+    x.setTransform(ratio, 0, 0, ratio, size / 2 * ratio, size / 2 * ratio);
+    x.clearRect(-size, -size, size * 2, size * 2);
+    drawItemIcon(x, t, 24, game.time);
+  }
+}
+function useStock(i) {
+  if (game.state !== 'playing' || !game.gravStock[i]) return;
+  const t = game.gravStock.splice(i, 1)[0];
+  game.fx.gravity = { type: t, remain: t.duration }; // 今のグラビティ効果と入れ替え
+  renderStock();
+  for (let k = 0; k < 18; k++) {
+    const a = (k / 18) * Math.PI * 2;
+    spawnParticle(frog.x, frog.y + 30, Math.cos(a) * 180, Math.sin(a) * 180, t.color, 0.55, 3.5);
+  }
+  game.popTexts.push({ x: frog.x, y: frog.y + 40, text: t.name + '！', color: t.color, t: 0 });
+}
+
+/* ---------------- ランキング ---------------- */
+const ranking = { list: [], online: false, myId: null };
+const sortRank = (a, b) => b.score - a.score || a.time - b.time;
+function loadLocalRanking() {
+  try { const l = JSON.parse(localStorage.getItem(RANK_LOCAL_KEY) || '[]'); return Array.isArray(l) ? l.sort(sortRank).slice(0, RANK_MAX) : []; }
+  catch (e) { return []; }
+}
+async function fetchRanking() {
+  if (location.protocol !== 'file:') {
+    try {
+      const r = await fetch(RANK_API, { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      ranking.list = (j.ranking || []).sort(sortRank); ranking.online = true;
+      renderTop10();
+      return ranking.list;
+    } catch (e) { /* サーバーが無い → 端末内ランキング */ }
+  }
+  ranking.list = loadLocalRanking(); ranking.online = false;
+  renderTop10();
+  return ranking.list;
+}
+function qualifies(score) {
+  return score > 0 && (ranking.list.length < RANK_MAX || score > ranking.list[RANK_MAX - 1].score);
+}
+function expectedRank(score) { return ranking.list.filter(e => e.score >= score).length + 1; }
+async function postScore(name, score) {
+  if (ranking.online) {
+    const r = await fetch(RANK_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, score }) });
+    if (r.status === 429) throw new Error('少し待ってからもう一度お試しください');
+    if (!r.ok) throw new Error('登録に失敗しました');
+    const j = await r.json();
+    ranking.list = (j.ranking || []).sort(sortRank);
+    return { rank: j.rank, id: j.id };
+  }
+  const entry = { id: Math.random().toString(36).slice(2, 14), name, score, time: Date.now() };
+  const list = loadLocalRanking(); list.push(entry); list.sort(sortRank);
+  const kept = list.slice(0, RANK_MAX);
+  try { localStorage.setItem(RANK_LOCAL_KEY, JSON.stringify(kept)); } catch (e) {}
+  ranking.list = kept;
+  const idx = kept.findIndex(e => e.id === entry.id);
+  return { rank: idx < 0 ? null : idx + 1, id: entry.id };
+}
+function setupRankLines() {
+  game.rankLines = ranking.list.slice(0, RANK_LINE_COUNT).map((e, i) => ({
+    rank: i + 1, name: e.name, score: e.score, y: e.score / CM_PER_JUMP * JUMP_HEIGHT, passed: false,
+  }));
+}
+function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+/* ---- 名前（この端末に保存。未登録なら空） ---- */
+function getName() { try { return (localStorage.getItem(NAME_KEY) || '').trim(); } catch (e) { return ''; } }
+function setName(n) { try { localStorage.setItem(NAME_KEY, n); } catch (e) {} updateNameLabel(); }
+function updateNameLabel() {
+  const n = getName();
+  $('nameLabel').textContent = 'なまえ：' + (n || DEFAULT_NAME);
+  $('nameEditBtn').textContent = n ? '変更' : '登録';
+}
+
+/* ---- ゲームオーバー時のランキング欄 ---- */
+function renderRankBox() {
+  const box = $('rankBox'); box.textContent = '';
+  const score = game.lastScore;
+  const scope = ranking.online ? '' : '（この端末だけのランキング）';
+  if (game.submitted) return;
+  if (!qualifies(score)) {
+    const last = ranking.list[RANK_MAX - 1];
+    box.append(el('div', null, 'ランキング圏外'));
+    if (last) box.append(el('div', 'sub2', `100位は ${last.score} cm`));
+    if (scope) box.append(el('div', 'sub2', scope));
+    return;
+  }
+  game.expectedRank = expectedRank(score);
+  if (getName()) { registerScore(); return; }          // 名前登録済み → そのまま自動で登録
+  // 名前が未登録 → モーダルで入力してもらう
+  const head = el('div'); head.append('ランキング '); head.append(el('b', null, game.expectedRank + '位')); head.append(' に入りました！');
+  const btn = el('button', 'btn3', '名前を登録してランキングに載せる');
+  btn.addEventListener('click', () => openNameModal('rank'));
+  box.append(head, btn);
+  if (scope) box.append(el('div', 'sub2', scope));
+  if (game.state === 'over') openNameModal('rank'); else game.pendingNameModal = true;
+}
+async function registerScore() {
+  if (game.submitted || game.submitting) return;
+  const box = $('rankBox');
+  game.submitting = true;
+  box.textContent = 'ランキングに登録中…';
+  try {
+    const res = await postScore(getName(), game.lastScore);
+    game.submitted = true; ranking.myId = res.id;
+    box.textContent = '';
+    if (res.rank) {
+      const m = el('div'); m.append(el('b', null, res.rank + '位')); m.append(' に登録しました！'); box.append(m);
+      box.append(el('div', 'sub2', `なまえ：${getName()}`));
+    } else box.append(el('div', null, 'ほかの記録に抜かれて、圏外になりました'));
+    if (!ranking.online) box.append(el('div', 'sub2', '（この端末だけのランキング）'));
+  } catch (e) {
+    box.textContent = '';
+    box.append(el('div', null, e.message || '登録に失敗しました'));
+    const retry = el('button', 'btn3', 'もう一度登録する'); retry.addEventListener('click', registerScore); box.append(retry);
+  } finally { game.submitting = false; }
+}
+
+/* ---- 名前登録モーダル ---- */
+let modalMode = 'rank'; // 'rank' = ランクイン時の登録 / 'edit' = タイトル画面からの名前変更
+function openNameModal(mode) {
+  modalMode = mode;
+  const inp = $('mName');
+  if (mode === 'rank') {
+    $('mTitle').textContent = '';
+    $('mTitle').append('ランキング', el('b', null, (game.expectedRank || '?') + '位'), 'に入りました！');
+    $('mMsg').textContent = `記録 ${game.lastScore} cm をランキングに載せる名前を入力してください。次回からはこの名前で自動登録されます。`;
+    $('mCancel').textContent = 'あとで';
+  } else {
+    $('mTitle').textContent = getName() ? '名前の変更' : '名前の登録';
+    $('mMsg').textContent = '100位以内に入ると、この名前でランキングに登録されます。';
+    $('mCancel').textContent = 'キャンセル';
+  }
+  inp.value = getName() || DEFAULT_NAME;
+  $('mErr').textContent = '';
+  $('mOk').disabled = false;
+  updateCount();
+  $('nameModal').classList.remove('hidden');
+  setTimeout(() => { try { inp.focus(); } catch (e) {} }, 50);
+}
+function closeNameModal() { $('nameModal').classList.add('hidden'); $('mName').blur(); }
+function updateCount() { $('mCount').textContent = `${[...$('mName').value].length} / ${RANK_NAME_MAX}`; }
+async function modalOk() {
+  let name = $('mName').value.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (!name) { $('mName').value = DEFAULT_NAME; name = DEFAULT_NAME; } // 空欄なら初期設定の名前
+  if ([...name].length > RANK_NAME_MAX) { $('mErr').textContent = `${RANK_NAME_MAX}文字以内で入力してください`; return; }
+  setName(name);
+  closeNameModal();
+  if (modalMode === 'rank') await registerScore();
+}
+$('mName').addEventListener('input', updateCount);
+$('mOk').addEventListener('click', modalOk);
+$('mCancel').addEventListener('click', closeNameModal);
+$('nameEditBtn').addEventListener('click', () => openNameModal('edit'));
+function openHowto() { $('howtoModal').classList.remove('hidden'); $('howtoModal').querySelector('.mcard').scrollTop = 0; drawLegendIcons(game.time); }
+function closeHowto() { $('howtoModal').classList.add('hidden'); }
+$('howtoBtn').addEventListener('click', openHowto);
+$('howtoClose').addEventListener('click', closeHowto);
+$('howtoModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeHowto(); }); // 外側タップで閉じる
+updateNameLabel();
+
+async function openRanking() {
+  $('rankScreen').classList.remove('hidden');
+  const list = $('rankList'); list.textContent = '';
+  list.append(el('li', 'empty', '読み込み中…'));
+  await fetchRanking();
+  list.textContent = '';
+  $('rankNote').textContent = (ranking.online ? 'みんなのランキング' : 'この端末だけのランキング') + `（上位${RANK_MAX}位まで）`;
+  if (!ranking.list.length) list.append(el('li', 'empty', 'まだ記録がありません'));
+  ranking.list.forEach((e, i) => {
+    const li = el('li', e.id === ranking.myId ? 'me' : '');
+    li.append(el('span', 'rk', String(i + 1)), el('span', 'nm', e.name), el('span', 'sc', e.score + ' cm'));
+    list.append(li);
+  });
+  const me = list.querySelector('.me'); if (me) me.scrollIntoView({ block: 'center' });
+}
+function renderTop10() {
+  const list = $('top10List'); list.textContent = '';
+  $('top10Scope').textContent = ranking.online ? 'みんなの記録' : 'この端末の記録';
+  const top = ranking.list.slice(0, 10);
+  if (!top.length) { list.append(el('li', 'empty', 'まだ記録がありません。1位を目指そう！')); return; }
+  top.forEach((e, i) => {
+    const li = el('li', e.id === ranking.myId ? 'me' : '');
+    li.append(el('span', 'rk', String(i + 1)), el('span', 'nm', e.name), el('span', 'sc', e.score + ' cm'));
+    list.append(li);
+  });
+}
+function closeRanking() { $('rankScreen').classList.add('hidden'); }
+$('rankScreen').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeRanking(); }); // 外側タップで閉じる
+$('rankBtnTitle').addEventListener('click', openRanking);
+$('top10More').addEventListener('click', openRanking);
+$('rankBtnOver').addEventListener('click', openRanking);
+$('rankClose').addEventListener('click', closeRanking);
+fetchRanking();
+
+function startGame() {
+  closeNameModal();
+  $('titleScreen').classList.add('hidden');
+  $('overScreen').classList.add('hidden');
+  resetWorld();
+  game.state = 'playing';
+  fetchRanking().then(() => { if (game.state === 'playing') { setupRankLines(); markPassedSilently(); } });
+}
+function markPassedSilently() { // 取得が遅れた場合、すでに超えている分はメッセージを出さない
+  const cm = toCm(game.bestY);
+  for (const l of game.rankLines) if (cm > l.score) l.passed = true;
+}
+$('startBtn').addEventListener('click', async () => {
+  await enableTilt(); // iOS はここで傾きの許可を取る（ユーザー操作が必要）
+  startGame();
+});
+$('retryBtn').addEventListener('click', startGame);
+
+// タイトル画面のアイテム説明（ITEM_TYPES から自動生成）
+function buildLegend() {
+  const esc = (x) => String(x).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const groupTotal = { gravity: 0, bar: 0 };
+  for (const t of Object.values(ITEM_TYPES)) groupTotal[t.group] += t.weight;
+  for (const [group, el] of [['gravity', $('legendGravity')], ['bar', $('legendBar')]]) {
+    el.innerHTML = Object.values(ITEM_TYPES).filter(t => t.group === group).map(t => {
+      const pct = Math.round(t.weight / groupTotal[group] * 100);
+      const icon = `<canvas class="licon" data-item="${Object.keys(ITEM_TYPES).find(k => ITEM_TYPES[k] === t)}"></canvas>`;
+      const effect = group === 'gravity' ? `重力が ${esc(t.label)} に` : `枝が折れるまで ${BAR_BREAK_TIME + t.breakExtend} 秒（+${t.breakExtend}秒）`;
+      return `<div class="litem">${icon}<div class="lname"><b>${esc(t.name)}</b><small>${effect}</small></div><div class="lpct">${pct}%</div></div>`;
+    }).join('');
+  }
+  drawLegendIcons(0);
+  $('ruleBreak').textContent = BAR_BREAK_TIME;
+  $('ruleDur').textContent = ITEM_DURATION;
+}
+function drawLegendIcons(time) {
+  const ratio = Math.min(window.devicePixelRatio || 1, 3);
+  for (const cvs of document.querySelectorAll('canvas.licon')) {
+    const size = 38;
+    if (cvs.width !== size * ratio) { cvs.width = size * ratio; cvs.height = size * ratio; }
+    const c = cvs.getContext('2d');
+    c.setTransform(ratio, 0, 0, ratio, size / 2 * ratio, size / 2 * ratio);
+    c.clearRect(-size, -size, size * 2, size * 2);
+    drawItemIcon(c, ITEM_TYPES[cvs.dataset.item], 17, time);
+  }
+}
+buildLegend();
+
+resetWorld();
+$('bestVal').textContent = best + ' cm';
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
