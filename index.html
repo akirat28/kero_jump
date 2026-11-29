@@ -171,7 +171,9 @@
   .ranklist .sc { font-weight: 800; flex: none; }
   .ranklist .empty { justify-content: center; opacity: .7; }
   #titleScreen { justify-content: flex-start; overflow-y: auto; gap: 10px;
+    backdrop-filter: none; -webkit-backdrop-filter: none;
     padding-top: calc(env(safe-area-inset-top) + 20px); padding-bottom: calc(env(safe-area-inset-bottom) + 20px); }
+  #game:has(#titleScreen:not(.hidden)) :is(#hud, #effects) { display: none; }
   #titleScreen > :first-child { margin-top: auto; }
   #titleScreen > :last-child { margin-bottom: auto; }
   #titleScreen .title { font-size: 46px; }
@@ -336,6 +338,7 @@ const TILT_DEADZONE      = 2;      // この角度(度)以下の傾きは無視
 const DRAG_RANGE_PX      = 80;     // マウスドラッグでこのピクセル動かすと最高速度
 const CHARGE_TIME        = 0.08;   // ジャンプ前の「溜め」時間 [s]
 const JUMP_BUFFER_TIME   = 0.12;   // 着地直前のタップを受け付ける猶予 [s]
+const OVER_SCREEN_MS     = 10_000; // ゲームオーバー画面の表示時間 [ms]
 
 const BAR_BREAK_TIME     = 0.5;    // バーが折れるまでの時間 [s]（基本）
 const BAR_WARN_RATIO     = 0.4;    // 折れるまでの時間のこの割合を過ぎたら警告（揺れ・変色）
@@ -397,7 +400,7 @@ function randomItemType() {
 const BEST_KEY = 'kerojump.best';
 
 // ランキング
-const RANK_API        = '/api/ranking';  // サーバーのランキングAPI（server.py）。使えない時はこの端末だけのランキングになる
+const RANK_API        = 'api/ranking.php'; // サーバーのランキングAPI（PHP）。使えない時はこの端末だけのランキングになる
 const RANK_MAX        = 100;             // 登録できる順位（1〜100位）
 const RANK_LINE_COUNT = 10;              // ゲーム画面に高さのラインを引く順位（上位10位）
 const RANK_NAME_MAX   = 12;              // 名前の最大文字数
@@ -522,6 +525,7 @@ cv.addEventListener('pointercancel', endDrag);
 /* ---------------- ゲーム状態 ---------------- */
 const game = {
   state: 'title',   // title | playing | dying | over
+  round: 0, overTimer: null,
   time: 0, camY: 0, shake: 0, dyingT: 0,
   bestY: 0,         // 今回の最高到達点（スコア）
   bars: [], items: [], particles: [],
@@ -537,6 +541,10 @@ const frog = {
   bar: null, chargeT: 0, legExt: 0, legTarget: 0, squash: 0,
   footY: 0, jumpBuffer: 0, jumping: false,
 };
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+let demoTarget = null;
+const DEMO_RESET_SEC = 60;   // トップ画面のデモはこの秒数で最初からやり直す
+let demoTime = 0;
 
 function currentGravity() { return GRAVITY * (game.fx.gravity ? game.fx.gravity.type.gravityMul : 1); }
 function currentBreakTime() { return BAR_BREAK_TIME + (game.fx.bar ? game.fx.bar.type.breakExtend : 0); }
@@ -578,11 +586,14 @@ function generateBarsUntil(topY) {
 }
 
 function resetWorld() {
+  demoTarget = null;
+  demoTime = 0;
   game.bars = []; game.items = []; game.particles = [];
   game.fx.gravity = null; game.fx.bar = null;
   game.gravStock = []; game.popTexts = []; renderStock();
   game.camY = -viewH * 0.18; game.shake = 0; game.dyingT = 0; game.bestY = 0; game.barCount = 0; game.zone = 0; game.zoneMsgT = 0; game.rankMsgT = 0;
-  setupRankLines();
+  if (game.state === 'title') game.rankLines = [];
+  else setupRankLines();
   addBar(WORLD_WIDTH / 2, 0, WORLD_WIDTH, { ground: true }); // スタート地点の地面（折れない）
   game.nextBarY = JUMP_HEIGHT * 0.45;
   generateBarsUntil(viewH * 2);
@@ -591,6 +602,30 @@ function resetWorld() {
 }
 
 /* ---------------- フロッグの動作 ---------------- */
+function steerDemo() {
+  if (frog.state === 'ground') {
+    // 上にある枝のうち、着地までに横移動で届く最初の枝を狙う。
+    demoTarget = null;
+    const gravity = currentGravity();
+    for (const bar of game.bars) {
+      const rise = bar.y - frog.y;
+      const speedSquared = JUMP_VELOCITY ** 2 - 2 * gravity * (rise + 12);
+      if (rise <= 0 || bar.state !== 'ok' || speedSquared < 0) continue;
+      const flight = (JUMP_VELOCITY + Math.sqrt(speedSquared)) / gravity;
+      if (Math.abs(wrapDx(bar.x, frog.x)) > MOVE_SPEED * (flight - 0.15)) continue;
+      if (!demoTarget || bar.y < demoTarget.y) demoTarget = bar;
+    }
+    if (!demoTarget) {
+      resetWorld();
+      return 0;
+    }
+    requestJump();
+  }
+  // 溜め動作中は、足場から踏み外さないようにする。
+  if (frog.state !== 'air' || !demoTarget) return 0;
+  return clamp(wrapDx(demoTarget.x, frog.x) / 70, -1, 1);
+}
+
 function requestJump() {
   if (frog.state === 'ground') { frog.state = 'charge'; frog.chargeT = 0; }
   else if (frog.state === 'air') frog.jumpBuffer = JUMP_BUFFER_TIME;
@@ -657,12 +692,18 @@ function die() {
   $('newRec').classList.toggle('on', isNew && score > 0);
   game.lastScore = score; game.submitted = false; game.submitting = false; game.pendingNameModal = false;
   $('rankBox').textContent = 'ランキングを確認中…';
-  fetchRanking().then(() => renderRankBox());
+  const round = game.round;
+  fetchRanking().then(() => { if (game.round === round) renderRankBox(); });
 }
 
 /* ---------------- 更新 ---------------- */
 function step(h) {
   game.time += h;
+  const demo = game.state === 'title';
+  if (demo && !reducedMotion.matches) {
+    demoTime += h;
+    if (demoTime >= DEMO_RESET_SEC) { resetWorld(); return; } // 1分たったら最初から再出発
+  }
 
   // エフェクト残り時間
   for (const g of ['gravity', 'bar']) {
@@ -670,9 +711,9 @@ function step(h) {
     if (f) { f.remain -= h; if (f.remain <= 0) game.fx[g] = null; }
   }
 
-  if (game.state === 'playing') {
+  if (game.state === 'playing' || (demo && !reducedMotion.matches)) {
     // 左右移動（地上でも空中でも傾きで操作）
-    const target = steer() * MOVE_SPEED;
+    const target = (demo ? steerDemo() : steer()) * MOVE_SPEED;
     frog.vx += (target - frog.vx) * Math.min(1, MOVE_RESPONSE * h);
     frog.x = ((frog.x + frog.vx * h) % WORLD_WIDTH + WORLD_WIDTH) % WORLD_WIDTH;
     if (frog.jumpBuffer > 0) frog.jumpBuffer -= h;
@@ -709,7 +750,10 @@ function step(h) {
 
     // 落下死
     // 落下ダメージ：最後の足場より 1 画面以上下まで落ちたら死亡（上昇分は数えない）
-    if (frog.state === 'air' && frog.footY - frog.y >= FALL_DEATH_SCREENS * viewH) die();
+    if (frog.state === 'air' && frog.footY - frog.y >= FALL_DEATH_SCREENS * viewH) {
+      if (demo) resetWorld();
+      else die();
+    }
 
     // アイテム取得（重なったら）
     const bodyY = frog.y + 30;
@@ -753,6 +797,7 @@ function update(dt) {
       game.state = 'over';
       $('overScreen').classList.remove('hidden');
       if (game.pendingNameModal) { game.pendingNameModal = false; openNameModal('rank'); }
+      game.overTimer = setTimeout(returnToTitle, OVER_SCREEN_MS);
     }
   }
   game.shake = Math.max(0, game.shake - dt);
@@ -779,8 +824,8 @@ function update(dt) {
     game.zoneMsg = ZONES[game.zone].name; game.zoneMsgT = 2.6; game.zone++;
   }
 
-  // カメラ：カエルを画面下から 35% の位置に追従（落下時も画面外に出ないようにする）
-  const target = frog.y - viewH * 0.35;
+  // タイトルではメニューの下側にカエルが見えるように追従する。
+  const target = frog.y - viewH * (game.state === 'title' ? 0.18 : 0.35);
   game.camY += (target - game.camY) * Math.min(1, dt * 7);
   game.camY = clamp(game.camY, frog.y - viewH * 0.75, frog.y - viewH * 0.12);
 
@@ -790,6 +835,7 @@ function update(dt) {
   game.bars = game.bars.filter(b => b.y > floor - 50 && !(b.state === 'broken' && b.breakT > 3));
   game.items = game.items.filter(it => it.y > floor);
 
+  if (game.state === 'title') return;
   // HUD
   $('heightVal').textContent = toCm(frog.y) + ' cm';
   $('bestVal').textContent = Math.max(best, toCm(game.bestY)) + ' cm';
@@ -1712,7 +1758,7 @@ function useStock(i) {
 }
 
 /* ---------------- ランキング ---------------- */
-const ranking = { list: [], online: false, myId: null };
+const ranking = { list: [], online: false, error: false, myId: null };
 const sortRank = (a, b) => b.score - a.score || a.time - b.time;
 function loadLocalRanking() {
   try { const l = JSON.parse(localStorage.getItem(RANK_LOCAL_KEY) || '[]'); return Array.isArray(l) ? l.sort(sortRank).slice(0, RANK_MAX) : []; }
@@ -1724,12 +1770,18 @@ async function fetchRanking() {
       const r = await fetch(RANK_API, { cache: 'no-store' });
       if (!r.ok) throw new Error(r.status);
       const j = await r.json();
-      ranking.list = (j.ranking || []).sort(sortRank); ranking.online = true;
+      ranking.list = (j.ranking || []).sort(sortRank); ranking.online = true; ranking.error = false;
       renderTop10();
       return ranking.list;
-    } catch (e) { /* サーバーが無い → 端末内ランキング */ }
+    } catch (e) {
+      // Web で公開している時は端末内ランキングに切り替えない（全端末で同じランキングを見せるため）
+      ranking.online = false; ranking.error = true;
+      renderTop10();
+      return ranking.list;
+    }
   }
-  ranking.list = loadLocalRanking(); ranking.online = false;
+  // ファイルを直接開いた時（file://）だけ、この端末内のランキングを使う
+  ranking.list = loadLocalRanking(); ranking.online = false; ranking.error = false;
   renderTop10();
   return ranking.list;
 }
@@ -1738,12 +1790,16 @@ function qualifies(score) {
 }
 function expectedRank(score) { return ranking.list.filter(e => e.score >= score).length + 1; }
 async function postScore(name, score) {
-  if (ranking.online) {
-    const r = await fetch(RANK_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, score }) });
+  if (location.protocol !== 'file:') {
+    let r;
+    try {
+      r = await fetch(RANK_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, score }) });
+    } catch (e) { throw new Error('ランキングサーバーに接続できません'); }
     if (r.status === 429) throw new Error('少し待ってからもう一度お試しください');
-    if (!r.ok) throw new Error('登録に失敗しました');
+    if (!r.ok) throw new Error('ランキングサーバーに接続できません');
     const j = await r.json();
-    ranking.list = (j.ranking || []).sort(sortRank);
+    ranking.list = (j.ranking || []).sort(sortRank); ranking.online = true; ranking.error = false;
+    renderTop10();
     return { rank: j.rank, id: j.id };
   }
   const entry = { id: Math.random().toString(36).slice(2, 14), name, score, time: Date.now() };
@@ -1775,6 +1831,13 @@ function renderRankBox() {
   const score = game.lastScore;
   const scope = ranking.online ? '' : '（この端末だけのランキング）';
   if (game.submitted) return;
+  if (ranking.error) {
+    box.append(el('div', null, 'ランキングサーバーに接続できません'));
+    const retry = el('button', 'btn3', 'もう一度試す');
+    retry.addEventListener('click', () => { box.textContent = 'ランキングを確認中…'; fetchRanking().then(renderRankBox); });
+    box.append(retry);
+    return;
+  }
   if (!qualifies(score)) {
     const last = ranking.list[RANK_MAX - 1];
     box.append(el('div', null, 'ランキング圏外'));
@@ -1790,27 +1853,34 @@ function renderRankBox() {
   btn.addEventListener('click', () => openNameModal('rank'));
   box.append(head, btn);
   if (scope) box.append(el('div', 'sub2', scope));
-  if (game.state === 'over') openNameModal('rank'); else game.pendingNameModal = true;
+  if (game.state === 'over') openNameModal('rank');
+  else if (game.state === 'dying') game.pendingNameModal = true;
 }
 async function registerScore() {
   if (game.submitted || game.submitting) return;
   const box = $('rankBox');
+  const round = game.round;
+  const name = getName();
   game.submitting = true;
   box.textContent = 'ランキングに登録中…';
   try {
-    const res = await postScore(getName(), game.lastScore);
-    game.submitted = true; ranking.myId = res.id;
+    const res = await postScore(name, game.lastScore);
+    ranking.myId = res.id;
+    renderTop10();
+    if (game.round !== round) return;
+    game.submitted = true;
     box.textContent = '';
     if (res.rank) {
       const m = el('div'); m.append(el('b', null, res.rank + '位')); m.append(' に登録しました！'); box.append(m);
-      box.append(el('div', 'sub2', `なまえ：${getName()}`));
+      box.append(el('div', 'sub2', `なまえ：${name}`));
     } else box.append(el('div', null, 'ほかの記録に抜かれて、圏外になりました'));
     if (!ranking.online) box.append(el('div', 'sub2', '（この端末だけのランキング）'));
   } catch (e) {
+    if (game.round !== round) return;
     box.textContent = '';
     box.append(el('div', null, e.message || '登録に失敗しました'));
     const retry = el('button', 'btn3', 'もう一度登録する'); retry.addEventListener('click', registerScore); box.append(retry);
-  } finally { game.submitting = false; }
+  } finally { if (game.round === round) game.submitting = false; }
 }
 
 /* ---- 名前登録モーダル ---- */
@@ -1833,7 +1903,7 @@ function openNameModal(mode) {
   $('mOk').disabled = false;
   updateCount();
   $('nameModal').classList.remove('hidden');
-  setTimeout(() => { try { inp.focus(); } catch (e) {} }, 50);
+  setTimeout(() => { if (!$('nameModal').classList.contains('hidden')) inp.focus(); }, 50);
 }
 function closeNameModal() { $('nameModal').classList.add('hidden'); $('mName').blur(); }
 function updateCount() { $('mCount').textContent = `${[...$('mName').value].length} / ${RANK_NAME_MAX}`; }
@@ -1862,7 +1932,7 @@ async function openRanking() {
   list.append(el('li', 'empty', '読み込み中…'));
   await fetchRanking();
   list.textContent = '';
-  $('rankNote').textContent = (ranking.online ? 'みんなのランキング' : 'この端末だけのランキング') + `（上位${RANK_MAX}位まで）`;
+  $('rankNote').textContent = ranking.error ? 'ランキングサーバーに接続できません' : (ranking.online ? 'みんなのランキング' : 'この端末だけのランキング') + `（上位${RANK_MAX}位まで）`;
   if (!ranking.list.length) list.append(el('li', 'empty', 'まだ記録がありません'));
   ranking.list.forEach((e, i) => {
     const li = el('li', e.id === ranking.myId ? 'me' : '');
@@ -1873,8 +1943,9 @@ async function openRanking() {
 }
 function renderTop10() {
   const list = $('top10List'); list.textContent = '';
-  $('top10Scope').textContent = ranking.online ? 'みんなの記録' : 'この端末の記録';
+  $('top10Scope').textContent = ranking.online ? 'みんなの記録' : ranking.error ? '' : 'この端末の記録';
   const top = ranking.list.slice(0, 10);
+  if (ranking.error && !top.length) { list.append(el('li', 'empty', 'ランキングサーバーに接続できません')); return; }
   if (!top.length) { list.append(el('li', 'empty', 'まだ記録がありません。1位を目指そう！')); return; }
   top.forEach((e, i) => {
     const li = el('li', e.id === ranking.myId ? 'me' : '');
@@ -1890,12 +1961,25 @@ $('rankBtnOver').addEventListener('click', openRanking);
 $('rankClose').addEventListener('click', closeRanking);
 fetchRanking();
 
+function returnToTitle() {
+  game.overTimer = null;
+  closeNameModal();
+  closeRanking();
+  $('overScreen').classList.add('hidden');
+  $('titleScreen').classList.remove('hidden');
+  game.state = 'title';
+  resetWorld();
+}
+
 function startGame() {
+  clearTimeout(game.overTimer);
+  game.overTimer = null;
+  game.round++;
   closeNameModal();
   $('titleScreen').classList.add('hidden');
   $('overScreen').classList.add('hidden');
-  resetWorld();
   game.state = 'playing';
+  resetWorld();
   fetchRanking().then(() => { if (game.state === 'playing') { setupRankLines(); markPassedSilently(); } });
 }
 function markPassedSilently() { // 取得が遅れた場合、すでに超えている分はメッセージを出さない

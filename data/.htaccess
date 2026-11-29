@@ -1,0 +1,2 @@
+# data/ はランキングの保存場所。Web から見えないようにする
+Require all denied
