@@ -16,6 +16,22 @@ if ($path === '/' || $path === '/index.html') {
     readfile(__DIR__ . '/index.html');
     return true;
 }
+if (preg_match('#^/(banner|images)/[A-Za-z0-9_-]+\.(png|jpe?g|gif|webp)$#', $path) && is_file(__DIR__ . $path)) {
+    $types = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'gif' => 'image/gif', 'webp' => 'image/webp'];
+    header('Content-Type: ' . $types[strtolower(pathinfo($path, PATHINFO_EXTENSION))]);
+    header('Cache-Control: public, max-age=3600');
+    readfile(__DIR__ . $path);
+    return true;
+}
+if ($path === '/admin') { header('Location: /admin/', true, 301); return true; }
+if ($path === '/admin/' || $path === '/admin/index.php') {
+    require __DIR__ . '/admin/index.php';
+    return true;
+}
+if ($path === '/api/fklvugb.php') {
+    require __DIR__ . '/api/fklvugb.php';
+    return true;
+}
 if ($path === '/api/ranking.php' || $path === '/api/ranking') {
     require __DIR__ . '/api/ranking.php';
     return true;
