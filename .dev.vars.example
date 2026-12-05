@@ -1,0 +1,2 @@
+ADMIN_PASSWORD=replace-with-a-local-password
+IP_HASH_SECRET=replace-with-a-random-secret

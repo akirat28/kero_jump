@@ -1,0 +1,25 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "kero-jump",
+	"main": ".open-next/worker.js",
+	"compatibility_date": "2026-12-04",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "kero-jump",
+			"database_id": "24e1c8b2-f1a6-49ac-af8b-74694604a7fc"
+		},
+		{
+			"binding": "kero_jump",
+			"database_name": "kero-jump",
+			"database_id": "24e1c8b2-f1a6-49ac-af8b-74694604a7fc"
+		}
+	]
+}
