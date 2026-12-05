@@ -88,7 +88,7 @@ function randomItemType() {
   return pickWeighted(Object.values(ITEM_TYPES).filter(t => t.group === group).map(t => [t, t.weight]));
 }
 const BEST_KEY = 'kerojump.best';
-const SHARE_URL  = 'https://kero-jump.ary-ap.com/';                     // X に投稿するときの URL
+const SHARE_URL  = 'https://kero-jump.ary-games.workers.dev/';                     // X に投稿するときの URL
 const SHARE_TEXT = 'カエルが枝から枝へジャンプ！どこまで高く登れるかな？🐸 #ケロジャンプ'; // X に投稿する文章
 const BANNER_URL = 'https://apple.co/4zjkDvu';   // バナーを押したときに開くページ（空ならリンクなし）
 
