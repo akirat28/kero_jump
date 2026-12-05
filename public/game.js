@@ -124,6 +124,64 @@ giveupBtn.addEventListener('click', (e) => {
 function track(name, params) {
   try { if (typeof window.gtag === 'function') window.gtag('event', name, params || {}); } catch (e) {}
 }
+
+// ---- ボタン・画像・バナーのクリック計測（GA4 イベント名: button_click） ----
+// 端末の種類：iPhone / iPad / Android / MAC / PC / etc（ブラウザの種類は browser_type で送る）
+function detectDeviceType() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPod/i.test(ua)) return 'iPhone';
+  if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad'; // iPadOS は Mac を名乗る
+  if (/Android/i.test(ua)) return 'Android';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'MAC';
+  if (/Windows|Linux|CrOS/i.test(ua)) return 'PC';
+  return 'etc';
+}
+const DEVICE_TYPE = detectDeviceType();
+// ブラウザの種類（アプリ内ブラウザ → 個別ブラウザ → 一般的なブラウザの順に判定。順番が大事）
+function detectBrowserType() {
+  const ua = navigator.userAgent || '';
+  if (/\bLine\//i.test(ua)) return 'LINE';
+  if (/Instagram/i.test(ua)) return 'Instagram';
+  if (/FBAN|FBAV|FB_IAB/i.test(ua)) return 'Facebook';
+  if (/Twitter/i.test(ua)) return 'X';
+  if (/Edg(e|A|iOS)?\//.test(ua)) return 'Edge';
+  if (/OPR\/|Opera/.test(ua)) return 'Opera';
+  if (/SamsungBrowser/.test(ua)) return 'Samsung';
+  if (/YaBrowser/.test(ua)) return 'Yandex';
+  if (/FxiOS|Firefox\//.test(ua)) return 'Firefox';
+  if (/CriOS|Chrome\/|Chromium\//.test(ua)) return 'Chrome';
+  if (/Safari\//.test(ua) && /Version\//.test(ua)) return 'Safari';
+  return 'etc';
+}
+const BROWSER_TYPE = detectBrowserType();
+// 端末の時刻で "YYYY-MM-DD HH:mm:ss"
+function nowString() {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+// 計測するボタン（要素の id → button_name）
+const TRACK_BUTTONS = {
+  startBtn: 'START', howtoBtn: 'HOWTO', rankBtnTitle: 'RANKING', top10More: 'RANKING_MORE',
+  offerBtn: 'OFFER_IMAGE', xShareBtn: 'X_SHARE', adBanner: 'BANNER',
+  howtoClose: 'HOWTO_CLOSE', rankClose: 'RANKING_CLOSE', offerClose: 'OFFER_CLOSE', offerAppLink: 'OFFER_APP_LINK',
+  retryBtn: 'RESTART', rankBtnOver: 'RANKING_OVER', giveupBtn: 'GIVEUP', mOk: 'NAME_SUBMIT',
+};
+function trackButton(buttonName) {
+  const t = nowString();
+  const params = { button_name: buttonName, device_type: DEVICE_TYPE, browser_type: BROWSER_TYPE, click_time: t,
+                   screen: (typeof game !== 'undefined' && game.state) || '' };
+  if (buttonName === 'START') params.start_time = t;
+  track('button_click', params);
+}
+// 画面上のどこでクリックされても拾えるよう、document でまとめて受ける（各ボタンの処理より先に動く）
+document.addEventListener('click', (e) => {
+  const el = e.target && e.target.closest && e.target.closest('[data-track], [id]');
+  if (!el) return;
+  let name = el.dataset.track || TRACK_BUTTONS[el.id];
+  if (!name) return;
+  if (el.id === 'giveupBtn' && el.classList.contains('confirm')) name = 'GIVEUP_CONFIRM'; // 2回目（確定）
+  trackButton(name);
+}, true);
 if (BANNER_URL) adBanner.href = BANNER_URL; else adBanner.removeAttribute('href');
 adBanner.addEventListener('click', () => track('banner_click', { screen: game.state }));
 // X（旧Twitter）への投稿ボタン
@@ -1675,6 +1733,7 @@ async function showOfferCode(claim, round) {
   track('offer_code_get');
   status.remove();
   const btn = el('button', 'offercode', code);
+  btn.dataset.track = 'OFFER_CODE_COPY';
   btn.setAttribute('aria-label', 'オファーコードをコピー');
   const hint = el('div', 'offerhint', 'タップしてコピー');
   btn.addEventListener('click', async () => {
@@ -1690,7 +1749,7 @@ async function showOfferCode(claim, round) {
   wrap.append(btn, hint,
     el('div', 'offerhow', '「くらしメモ」アプリの「設定 ＞ プレミアム ＞ オファーコード」で登録すると、シフト管理と出費管理が使えるようになります。'),
     el('div', 'offerios', '※ オファーコードは iPhone（iOS）・iPad（iPadOS）でのみ利用できます。Android やパソコンでは利用できません。'));
-  const more = el('button', 'btn3', 'くわしい使い方'); more.addEventListener('click', openOffer); wrap.append(more);
+  const more = el('button', 'btn3', 'くわしい使い方'); more.dataset.track = 'OFFER_DETAIL'; more.addEventListener('click', openOffer); wrap.append(more);
 }
 
 /* ---- 名前登録モーダル ---- */
