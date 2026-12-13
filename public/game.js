@@ -820,11 +820,44 @@ ZONES.push(...DEEP_STAGES.map(st => ({ at: st.cm / BG_SPACE_CM, name: st.name })
 const CRATERS = Array.from({ length: 16 }, () => ({ x: Math.random(), d: Math.random(), r: rand(10, 34) }));
 const GRANULES = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), r: rand(4, 12), ph: Math.random() * 6 }));
 const BELT = Array.from({ length: 90 }, () => ({ a: Math.random() * Math.PI * 2, r: rand(104, 114), s: rand(0.6, 1.6) }));
-const GALAXY = Array.from({ length: 1100 }, (_, i) => {
-  const arm = i % 3, t = Math.pow(Math.random(), 0.8);
-  return { arm, t, j: rand(-0.35, 0.35) * (1.2 - t), dr: rand(-10, 10), s: rand(0.8, 2.2), pink: Math.random() < 0.06 };
-});
+const GALAXY_GROUPS = makeGalaxyGroups();
 const cmOf = (y) => y / JUMP_HEIGHT * CM_PER_JUMP;
+
+function makeGalaxyGroups() {
+  const groups = new Map();
+  const opacitySteps = 7;
+  for (let i = 0; i < 1100; i++) {
+    const t = Math.pow(Math.random(), 0.8);
+    const angle = (i % 3) * Math.PI * 2 / 3 + t * Math.PI * 3.4 + rand(-0.35, 0.35) * (1.2 - t);
+    const radius = t * 200 + rand(-10, 10);
+    const size = rand(0.8, 2.2);
+    const pink = Math.random() < 0.06;
+    const color = pink ? '#ff8ac8' : t < 0.25 ? '#fff0c8' : t < 0.6 ? '#d8e2ff' : '#8fb0ff';
+    const step = Math.round(t * opacitySteps);
+    const key = color + ':' + step;
+    if (!groups.has(key)) groups.set(key, { color, opacity: 1 - step / opacitySteps * 0.5, particles: [] });
+    groups.get(key).particles.push({ x: radius * Math.cos(angle), y: radius * Math.sin(angle), size });
+  }
+  return [...groups.values()];
+}
+
+function drawGalaxyParticles(c, cx, cy, rotation, tilt, alpha) {
+  const cosRotation = Math.cos(rotation), sinRotation = Math.sin(rotation);
+  const cosTilt = Math.cos(tilt), sinTilt = Math.sin(tilt);
+  // 色と明るさの近い粒をまとめて塗り、回転は各フレームの位置に反映する。
+  for (const group of GALAXY_GROUPS) {
+    c.fillStyle = group.color;
+    c.globalAlpha = alpha * group.opacity;
+    c.beginPath();
+    for (const p of group.particles) {
+      const x = p.x * cosRotation - p.y * sinRotation;
+      const y = (p.x * sinRotation + p.y * cosRotation) * 0.55;
+      c.rect(cx + x * cosTilt - y * sinTilt, cy + x * sinTilt + y * cosTilt, p.size, p.size);
+    }
+    c.fill();
+  }
+  c.globalAlpha = alpha;
+}
 
 function drawBackground(c, layer = 'all') {
   const far = layer !== 'sharp', near = layer !== 'blur';
@@ -986,20 +1019,11 @@ function drawDeepStage(c, st, alpha, cm) {
     }
     case 'galaxy': {
       fillGrad(c, '#010008', '#0a0420');
-      const cx = W / 2, cy = H * 0.45 + dy, rot = T * 0.04, flat = 0.55, tilt = -0.35;
+      const cx = W / 2, cy = H * 0.45 + dy, tilt = -0.35;
       const halo = c.createRadialGradient(cx, cy, 5, cx, cy, 230);
       halo.addColorStop(0, 'rgba(160,140,255,.35)'); halo.addColorStop(1, 'rgba(60,40,140,0)');
       c.fillStyle = halo; c.beginPath(); c.arc(cx, cy, 230, 0, Math.PI * 2); c.fill();
-      for (const p of GALAXY) {
-        const ang = p.arm * Math.PI * 2 / 3 + p.t * Math.PI * 3.4 + p.j + rot;
-        const rr = p.t * 200 + p.dr;
-        const x = rr * Math.cos(ang), y = rr * Math.sin(ang) * flat;
-        const px = cx + x * Math.cos(tilt) - y * Math.sin(tilt), py = cy + x * Math.sin(tilt) + y * Math.cos(tilt);
-        c.fillStyle = p.pink ? '#ff8ac8' : p.t < 0.25 ? '#fff0c8' : p.t < 0.6 ? '#d8e2ff' : '#8fb0ff';
-        c.globalAlpha = alpha * (0.5 + 0.5 * (1 - p.t));
-        c.fillRect(px, py, p.s, p.s);
-      }
-      c.globalAlpha = alpha;
+      drawGalaxyParticles(c, cx, cy, T * 0.04, tilt, alpha);
       const core = c.createRadialGradient(cx, cy, 2, cx, cy, 60);
       core.addColorStop(0, 'rgba(255,250,225,1)'); core.addColorStop(0.4, 'rgba(255,220,160,.5)'); core.addColorStop(1, 'rgba(255,200,120,0)');
       c.fillStyle = core; c.beginPath(); c.ellipse(cx, cy, 60, 40, tilt, 0, Math.PI * 2); c.fill();
